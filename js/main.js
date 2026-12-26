@@ -569,7 +569,7 @@ applyTheme(); applySet();
 document.fonts?.load('700 20px "Radio Canada Big"').then(() => { R.tiles.clear(); R.drawBadges(); wake(); });
 if (/[?&]dev/.test(location.search)) window.__d = { R, S, E, C, vel, get G() { return G; }, start, tap, home, PANELS, wake };
 let ready = false; const back = await C.comeBack(); if (back) { S.seen.push('compte'); if (back === 'ok') await sync(); }
-await home(); ready = true;
+await home(); ready = true; setTimeout(update, 900); // une version prête s'installe aussi à l'ouverture, avant de jouer
 if (back === 'ok') tip('Connecté, ta partie est sauvegardée en ligne', 3000); else if (back === 'non') sheet(`${head('Connexion annulée')}<p>Ta partie reste sur cet appareil. Tu peux réessayer dans les réglages.</p>`);
 else if (C.account()) sync().then(arrears); else if (!S.seen.includes('compte') && navigator.onLine) welcome();
 addEventListener('online', sync);
