@@ -375,6 +375,24 @@ export class Sim {
     return b;
   }
   get left() { return this.n - this.removed; }
+  // Coups nécessaires pour sortir cette flèche, tout ce qui la gêne compris
+  need(i) {
+    const w = new Set([i]); let k = 0;
+    for (const j of w) { const s = this.seq(j); k++; for (let c = this.st[j].off + this.L.arrows[j].body.length; c < s.length; c++) { const by = this.occ[s[c].c]; if (by >= 0 && by !== j) w.add(by); if (this.pads.has(s[c].c)) k++; } }
+    return k;
+  }
+}
+
+// Preuve qu'un niveau ne peut jamais se bloquer, quel que soit l'ordre joué. On prend le pire cas : une flèche ne part
+// que si aucune autre ne peut plus se trouver sur son trajet, arrêts compris. Si tout sort ainsi, tout ordre aboutit.
+export function sure(L) {
+  const { arrows, gad, g } = L, n = arrows.length, pad = c => gad.get(c)?.type === 'pad', who = Array.from({ length: g.N }, () => []);
+  arrows.forEach((a, i) => { let last = -1; a.ray.forEach((s, k) => { if (pad(s.c)) last = k; }); for (const s of a.body) who[s.c].push(i); for (let k = 0; k <= last; k++) who[a.ray[k].c].push(i); });
+  const wait = arrows.map((a, i) => { const w = new Set(); for (const s of a.ray) for (const j of who[s.c]) if (j !== i) w.add(j); return w; });
+  arrows.forEach((a, i) => { if (a.opens !== undefined) wait[a.opens].add(i); });
+  const gone = new Uint8Array(n); let k = 0, go = true;
+  while (go) { go = false; for (let i = 0; i < n; i++) if (!gone[i] && !(arrows[i].kind === 'ice' && k < arrows[i].need) && [...wait[i]].every(j => gone[j])) { gone[i] = 1; k++; go = true; } }
+  return k === n;
 }
 
 // Effort : à chaque coup, combien il est difficile de repérer une flèche libre parmi celles qui restent
@@ -411,7 +429,9 @@ export function generate(spec, seed) {
 /* ---------- Progression ---------- */
 export const TIERS = ['Facile', 'Moyen', 'Difficile', 'Extrême', 'Cauchemar'];
 // Niveau où chaque mécanique apparaît
-export const UNLOCK = { wrap: 1, shape: 4, two: 8, gold: 14, ice: 22, turns: 32, pads: 44, locks: 58, bombs: 74, chain: 92, gates: 112 };
+// Un palier = 20 niveaux : un cadeau à la fin, puis une marche de difficulté et souvent une nouveauté
+export const STEP = 20, palier = lv => Math.floor((lv - 1) / STEP);
+export const UNLOCK = { wrap: 1, shape: 4, two: 8, gold: 14, ice: 21, turns: 31, pads: 41, locks: 61, bombs: 81, chain: 101, gates: 121 };
 
 export const STYLES = [
   { len: [2, 5], straight: 1.6 }, { len: [3, 7], straight: .9 }, { len: [4, 11], straight: .5 },
@@ -425,7 +445,7 @@ export function mechanics(R, count, size, has, spec) {
   const amount = { two: 4 * z, gold: 2 + z, ice: 2 * z + 1, turns: 3 * z, pads: 3 * z, locks: 1 + z * .6, bombs: z > 1.4 ? 2 : 1, chain: z > 1.5 ? 2 : 1, gates: z > 1.3 ? 2 : 1 };
   for (let k = 0; k < count && pool.length; k++) { const m = pool.splice((R() * pool.length) | 0, 1)[0]; spec[m] = Math.max(1, Math.round(amount[m])); }
 }
-export const tierOf = lv => lv < 5 ? 0 : lv % 25 === 0 ? 4 : lv % 10 === 0 ? 3 : lv % 5 === 0 || (lv > 100 && lv % 10 === 7) ? 2 : 1;
+export const tierOf = lv => { const i = (lv - 1) % STEP + 1, p = palier(lv); return lv < 5 ? 0 : i === 20 ? 4 : i === 10 || (i === 15 && p > 3) ? 3 : i % 5 === 0 || (p > 1 && i === 13) || (p > 4 && i === 8) || (p > 6 && i === 18) ? 2 : 1; };
 
 export function freeSpec(tier, seed) {
   const R = rng(hash('libre', tier, seed)), n = [5, 7, 9, 11, 14][tier];

@@ -1,12 +1,13 @@
-// Identifiants de niveau : "c:12" campagne, "f:3:81273" partie libre, "j:2026-12-25" défi du jour, "o:7" Orbite
+// Identifiants de niveau : "c:12" campagne ("c:12:1" première table), "f:3:81273" partie libre, "j:2026-12-25" défi du jour, "o:7" Orbite
 import { make, generate, freeSpec, mechanics, fit, tierOf, STYLES, OTHER, rng, hash } from './gen.js';
 import TABLE from './niveaux.js';
+import OLD from './niveaux-1.js';
 import { orbit } from './orbite.js';
 
 export const dayTier = d => [4, 1, 2, 2, 3, 2, 3][new Date(d + 'T12:00').getDay()];
-export const lvTier = lv => TABLE[lv - 1]?.tier ?? tierOf(lv);
-function campaign(lv) {
-  const e = TABLE[lv - 1];
+export const lvTier = (lv, old) => (old ? OLD : TABLE)[lv - 1]?.tier ?? tierOf(lv);
+function campaign(lv, old) { // old : une partie commencée avec la première table se finit avec elle
+  const e = (old ? OLD : TABLE)[lv - 1];
   if (e) { const { st, sd, ...s } = e, l1 = { cover: .97, deep: .8, wrap: true }; return make({ ...s, ...STYLES[st], ...l1 }, sd); }
   // Après 200 : toujours neuf, au niveau de difficulté le plus haut
   const R = rng(hash('suite', lv)), tier = tierOf(lv), n = [12, 12, 13, 15, 16][tier];
@@ -15,7 +16,7 @@ function campaign(lv) {
 }
 export function build(id) {
   const [k, a, b] = id.split(':');
-  if (k === 'c') return campaign(+a);
+  if (k === 'c') return campaign(+a, b === '1');
   if (k === 'o') return orbit(+a);
   if (k === 'f') return generate(freeSpec(+a, b), hash('libre', a, b));
   return generate(freeSpec(dayTier(a), 'jour' + a), hash('jour', a));

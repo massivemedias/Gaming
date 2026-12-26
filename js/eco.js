@@ -1,5 +1,6 @@
 // Règles de progression : cœurs, série, collection, pass, ligue. Aucune interface ici.
 import { GEMS } from './render.js';
+import { STEP } from './gen.js';
 
 export const fresh = () => ({
   v: 3, t: 0, lv: 1, stars: {}, coins: 300, hint: 5, erase: 3, wand: 3, theme: 'retro', owned: ['retro', 'retronuit', 'brume', 'encre', 'contraste'], skin: 'classique', skins: ['classique', 'fine'], paid: [], pal: 1, runs: {}, seen: [],
@@ -54,13 +55,15 @@ export function passNow(S) { const m = today().slice(0, 7); if (S.pass.m !== m) 
 export const passReady = S => PASS.findIndex(([k], i) => passNow(S).p >= k && !S.pass.got.includes(i));
 export function passClaim(S, i) { give(S, PASS[i][1]); S.pass.got.push(i); }
 
-/* ---------- Tous les 30 niveaux : un thème et un style de flèches ---------- */
-export const GIFTS = [['terrazzo', 'ruban'], ['jungle', 'raye'], ['desert', 'bois'], ['arcade', 'perles'], ['glacier', 'neon'], ['braise', 'tricot'], ['faience', 'chrome'], ['ornoir', 'cristal']];
-export const nextGift = S => { for (let l = 30; ; l += 30) if (!S.paid.includes(l)) return l; };
+/* ---------- À la fin de chaque palier de 20 niveaux : un thème et un style de flèches ---------- */
+export const GIFTS = [['terrazzo', 'ruban'], ['jungle', 'raye'], ['desert', 'bois'], ['arcade', 'perles'], ['glacier', 'neon'], ['braise', 'tricot'], ['faience', 'chrome'], ['glycine', 'ecailles'], ['ornoir', 'cristal'], ['cosmos', 'paillettes']];
+// Un cadeau est reçu quand on possède le thème et les flèches ; après le dernier, ce sont des bonus notés dans S.paid
+export const gotGift = (S, l) => { const g = GIFTS[l / STEP - 1]; return g ? S.owned.includes(g[0]) && S.skins.includes(g[1]) : S.paid.includes(l); };
+export const nextGift = S => { for (let l = STEP; ; l += STEP) if (!gotGift(S, l)) return l; };
 export function gift(S, l) { // renvoie ce qui vient d'être gagné, ou null
-  if (l % 30 || S.paid.includes(l)) return null; S.paid.push(l); const g = GIFTS[l / 30 - 1];
-  if (!g) { const r = { coins: 1500, hint: 3, erase: 2, wand: 2 }; give(S, r); return { r }; }
-  if (!S.owned.includes(g[0])) S.owned.push(g[0]); if (!S.skins.includes(g[1])) S.skins.push(g[1]); return { theme: g[0], skin: g[1] };
+  if (l % STEP || gotGift(S, l)) return null; const g = GIFTS[l / STEP - 1];
+  if (!g) { S.paid.push(l); const r = { coins: 1500, hint: 3, erase: 2, wand: 2 }; give(S, r); return { l, r }; }
+  S.owned = [...new Set([...S.owned, g[0]])]; S.skins = [...new Set([...S.skins, g[1]])]; return { l, theme: g[0], skin: g[1] };
 }
 
 /* ---------- Ligue ---------- */

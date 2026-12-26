@@ -1,19 +1,24 @@
-// Vérifie que les niveaux se terminent, quel que soit l'ordre joué.
-// Usage : node outils/verifier.mjs [dernier niveau]
-import { Sim, measure, rng, hash, TIERS } from '../js/gen.js';
+// Vérifie qu'aucun niveau ne peut se bloquer, quel que soit l'ordre joué : une preuve (sure), puis des parties
+// jouées au hasard, en s'arrêtant exprès sur les cases d'arrêt, avec des coups de gomme.
+// Usage : node outils/verifier.mjs [dernier niveau] [parties par niveau]
+import { Sim, measure, sure, rng, hash, TIERS } from '../js/gen.js';
 import { build } from '../js/levels.js';
+import { solution, add, CAP } from '../js/orbite.js';
 
-const last = +process.argv[2] || 200;
-let bad = 0, worst = 0;
+const last = +process.argv[2] || 200, runs = +process.argv[3] || 4;
+let bad = 0, worst = 0, played = 0;
 const sigs = new Map();
 
 function check(L, name) {
-  for (let run = 0; run < 4; run++) {
-    const s = new Sim(L), R = rng(hash(name, run));
+  if (!sure(L)) { console.log('PREUVE EN ÉCHEC', name); bad++; }
+  for (let run = 0; run < runs; run++) {
+    const s = new Sim(L), R = rng(hash(name, run)), style = run % 4; // 0 hasard, 1 arrêts d'abord, 2 dernières flèches d'abord, 3 hasard et gomme
     while (s.left) {
-      const f = s.free();
+      let f = s.free(); played++;
       if (!f.length) { console.log('BLOQUÉ', name, 'reste', s.left); bad++; return; }
-      const i = f[(R() * f.length) | 0], r = s.test(i);
+      if (style === 3 && R() < .05) { const l = s.st.map((x, i) => i).filter(i => !s.st[i].gone); s.remove(l[(R() * l.length) | 0], false); continue; }
+      if (style === 1) { const p = f.filter(i => s.test(i).kind === 'park'); if (p.length) f = p; }
+      const i = style === 2 ? f[f.length - 1] : f[(R() * f.length) | 0], r = s.test(i);
       if (r.kind === 'park') s.park(i, r.steps); else s.remove(i, false);
     }
   }
@@ -32,7 +37,7 @@ function check(L, name) {
     if (!s.st[b].gone) { console.log('BOMBE COINCÉE', name); bad++; }
   });
   const sig = hash(L.arrows.map(a => a.body.map(c => c.c).join()).join('/'));
-  if (sigs.has(sig)) { console.log('DOUBLON', name, sigs.get(sig)); bad++; }
+  if (sigs.has(sig) && !name.startsWith('ancien')) { console.log('DOUBLON', name, sigs.get(sig)); bad++; }
   sigs.set(sig, name);
 }
 const MECH = ['two', 'gold', 'ice', 'turns', 'pads', 'locks', 'bombs', 'chain', 'gates'];
@@ -44,9 +49,16 @@ for (let lv = 1; lv <= last; lv++) {
   if (lv % 20 === 0 && sig(build('c:' + lv)) !== sig(L)) { console.log('INSTABLE', lv); bad++; }
   if (lv <= 5 || lv % 20 === 0 || lv % 20 === 1) row(lv, L, ms);
 }
-for (let t = 0; t < 5; t++) for (let k = 0; k < 5; k++) {
+for (let lv = 1; lv <= 200; lv++) check(build(`c:${lv}:1`), 'ancien ' + lv); // première table
+for (let lv = 201; lv <= 230; lv++) check(build('c:' + lv), 'suite ' + lv);
+for (let lv = 1; lv <= 120; lv++) { // Orbite : rejoue la solution qui a servi à colorier, l'anneau ne doit jamais déborder
+  const L = build('o:' + lv), tray = []; check(L, 'orbite ' + lv); let max = 0;
+  for (const i of solution(L, L.way)) if (L.arrows[i].oc >= 0) { add(tray, L.arrows[i].oc); max = Math.max(max, tray.length); }
+  if (max >= CAP || tray.length) { console.log('ORBITE SANS SOLUTION', lv, max, tray.length); bad++; }
+}
+for (let t = 0; t < 5; t++) for (let k = 0; k < 12; k++) {
   const t0 = performance.now(), L = build(`f:${t}:${k}`), ms = performance.now() - t0; worst = Math.max(worst, ms); check(L, `libre ${t}-${k}`); if (!k) row(`libre ${t}-${k}`, L, ms);
 }
-for (let k = 1; k <= 7; k++) check(build('j:2027-01-0' + k), 'jour ' + k);
-console.log(bad ? bad + ' problème(s)' : 'Tout est bon', '- génération la plus lente', worst.toFixed(0) + 'ms');
+for (let k = 0; k < 120; k++) { const d = new Date(Date.UTC(2026, 11, 26 + k)).toISOString().slice(0, 10); check(build('j:' + d), 'jour ' + d); }
+console.log(bad ? bad + ' problème(s)' : 'Tout est bon', played, 'coups joués', '- génération la plus lente', worst.toFixed(0) + 'ms');
 process.exit(bad ? 1 : 0);

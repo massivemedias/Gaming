@@ -6,13 +6,13 @@ Jouer : https://massivemedias.github.io/Gaming/
 
 ## Contenu
 
-- 200 niveaux dont la difficulté mesurée monte sans arrêt, de 35 à plus de 350 flèches, puis des niveaux neufs sans fin.
-- Difficile, Extrême et Cauchemar reviennent à intervalles réguliers.
-- Une nouvelle mécanique tous les 6 à 20 niveaux : 11 formes, double pointe, arêtes dorées, glace, aiguillages, cases d'arrêt, cadenas, bombes, flèches numérotées, portails.
+- 10 paliers de 20 niveaux, de 35 à plus de 350 flèches, puis des niveaux neufs sans fin. À chaque palier la difficulté mesurée saute d'une marche, et le palier finit sur un niveau Cauchemar.
+- Jamais d'impasse : chaque cube est prouvé vidable quel que soit l'ordre joué (`sure` dans `js/gen.js`).
+- Presque à chaque palier, une nouvelle mécanique : 11 formes, double pointe, arêtes dorées, glace, aiguillages, cases d'arrêt, cadenas, bombes, flèches numérotées, portails.
 - 3 étoiles par niveau, une de moins par erreur. À zéro : continuer (offert la première fois, puis en pièces) ou abandonner, ce qui coûte un cœur et fait reculer la série.
 - Récompenses : pièces avec multiplicateur, série de victoires, collection de cristaux, pass du mois, ligue. Tout se gagne en jouant.
 - Mode Orbite : chaque flèche sortie prend une des sept places de l'anneau, trois de la même couleur fusionnent. L'ordre compte enfin : au hasard on perd presque toujours, un bon joueur peut toujours gagner.
-- Un thème et un style de flèches gagnés tous les 30 niveaux, plus des thèmes à acheter en pièces : 19 thèmes et 10 styles en tout.
+- Un thème et un style de flèches gagnés à la fin de chaque palier, plus des thèmes à acheter en pièces : 21 thèmes et 12 styles en tout.
 - Défi du jour, et cubes à volonté en mode Classique, Chrono, Sans faute ou Zen. Mode tranquille dans les réglages.
 - Compte Google facultatif : la partie suit d'un appareil à l'autre.
 
@@ -25,10 +25,10 @@ Après la première ouverture, le jeu fonctionne sans réseau.
 
 ## Développement
 
-Aucune dépendance, aucune compilation.
+Aucune dépendance, aucune compilation. `js/niveaux-1.js` est la première table de niveaux : elle sert à finir une partie commencée avant les paliers.
 
     npm start                     # http://localhost:8080 (ajouter ?dev pour couper le cache hors ligne)
-    npm run verifier              # joue les 200 niveaux dans des ordres aléatoires
+    npm run verifier              # prouve que chaque niveau se termine, quel que soit l'ordre
     node outils/cuire.mjs         # recalcule la campagne (environ 25 minutes)
 
 Le nom technique reste `decube` (clé de sauvegarde, cache, identifiant du manifeste, projet Firebase) : le changer effacerait les parties en cours.

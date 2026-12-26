@@ -1,4 +1,4 @@
-import { Sim, TIERS, UNLOCK, DIRS } from './gen.js';
+import { Sim, TIERS, UNLOCK, STEP, DIRS } from './gen.js';
 import { load, dayTier, lvTier } from './levels.js';
 import { Renderer, GEMS, SKINS, qrot, qmul, qnorm, qaxis } from './render.js';
 import { play, buzz, wakeAudio, setSound, setHaptics, canVibrate } from './audio.js';
@@ -58,10 +58,11 @@ const slotOf = id => id[0];
 const MODES = { classique: 'Classique', chrono: 'Chrono', parfait: 'Sans faute', zen: 'Zen' };
 
 async function open(id, mode = 'classique', again = false) {
-  R.setOrbital(id[0] === 'o'); const L = await load(id), old = !again && S.runs[slotOf(id)], keep = old && old.id === id && old.mode === mode ? old : null;
+  const run0 = S.runs[slotOf(id)], first = !again && id[0] === 'c' && run0?.id === id && !run0.v; // partie d'avant les paliers de 20
+  R.setOrbital(id[0] === 'o'); const L = await load(first ? id + ':1' : id), old = !again && S.runs[slotOf(id)], keep = old && old.id === id && old.mode === mode ? old : null;
   const lv = id[0] === 'c' ? +id.slice(2) : 0;
   G = {
-    id, mode, L, lv, sim: new Sim(L, keep?.sim), max: mode === 'parfait' ? 1 : id[0] === 'o' || mode === 'zen' || S.set.zen || lv === 1 ? Infinity : 3,
+    id, mode, L, lv, first, sim: new Sim(L, keep?.sim), max: mode === 'parfait' ? 1 : id[0] === 'o' || mode === 'zen' || S.set.zen || lv === 1 ? Infinity : 3,
     miss: keep?.miss || 0, lost: keep?.lost || 0, conts: keep?.conts || 0, over: false, armed: false,
     time: mode === 'chrono' ? keep?.time ?? Math.round(20 + L.arrows.length * [2.6, 2.4, 2.2, 2, 1.9][L.spec.tier]) : 0,
   };
@@ -74,7 +75,7 @@ async function open(id, mode = 'classique', again = false) {
   R.states = G.sim.st; R.setLevel(L, G.poses); badges(); R.zoom = 1; R.pan = [0, 0]; R.scale = 1; R.rise = 1;
   return keep;
 }
-const persist = () => { if (!G || G.over || !G.sim.taps) return; S.runs[slotOf(G.id)] = { id: G.id, mode: G.mode, sim: G.sim.save(), miss: G.miss, lost: G.lost, conts: G.conts, time: G.time, ...(G.orb && { orb: { tray: G.orb.tray, cut: [...G.orb.cut], best: G.orb.best, sum: G.orb.sum } }) }; S.t = Date.now(); store(); };
+const persist = () => { if (!G || G.over || !(G.sim.taps || G.sim.removed)) return; S.runs[slotOf(G.id)] = { id: G.id, mode: G.mode, sim: G.sim.save(), miss: G.miss, lost: G.lost, conts: G.conts, time: G.time, ...(G.lv && !G.first && { v: 2 }), ...(G.orb && { orb: { tray: G.orb.tray, cut: [...G.orb.cut], best: G.orb.best, sum: G.orb.sum } }) }; S.t = Date.now(); store(); };
 const starsLeft = () => G.max === Infinity ? Infinity : G.max - G.lost;
 const gemsLeft = () => G.L.arrows.filter((a, i) => a.gem && !G.sim.st[i].gone).length;
 
@@ -154,7 +155,7 @@ function tap(i) {
   if (r.kind === 'park') {
     const d = R.dist(i, r.steps), boom = G.sim.park(i, r.steps);
     run(i, 90 + r.steps * 22, (p, k) => { p.lift = 0; p.slide = d * ease.out(k); }, p => { p.slide = 0; p.off += r.steps; R.pose(i); });
-    play('park'); buzz(8); badges(); if (boom >= 0) return explode(boom); return persist();
+    play('park'); buzz(8); badges(); if (boom >= 0) return explode(boom); persist(); return unstick();
   }
   go(i, r, true);
 }
@@ -163,7 +164,16 @@ function go(i, r, counts) {
   for (const j of ev.thawed) freed(j, R.T.ice); if (ev.unlocked >= 0) freed(ev.unlocked, R.T.gold);
   badges(); hud();
   if (G.orb && collect(i)) { persist(); return lose('full'); }
-  if (!G.sim.left) return win(); if (ev.boom >= 0) return explode(ev.boom); persist();
+  if (!G.sim.left) return win(); if (ev.boom >= 0) return explode(ev.boom); persist(); unstick();
+}
+// Les cubes sont prouvés sans impasse (outils/verifier.mjs). Si jamais plus rien ne pouvait bouger, le jeu dégage lui-même le passage.
+function unstick() {
+  if (!G || G.over || !G.sim.left || G.sim.free().length) return;
+  while (G.sim.left && !G.sim.free().length) {
+    const by = {}; let i = G.sim.st.findIndex(s => !s.gone); G.sim.st.forEach((s, j) => { if (s.gone) return; const r = G.sim.test(j); if (r.kind === 'blocked') by[r.by] = (by[r.by] || 0) + 1; });
+    for (const j in by) if (by[j] > (by[i] || 0)) i = +j; G.sim.remove(i, false); run(i, 200, (p, k) => { p.thin = 1 - k; }, p => { p.gone = true; R.pose(i); });
+  }
+  play('free'); tip('Passage dégagé', 2500); badges(); hud(); if (!G.sim.left) win(); else persist();
 }
 function freed(j, col) { const c = G.sim.cellsOf(j); for (const x of c) R.spark(cellPos(x), DIRS[G.L.g.cells[x].d], col, 4, 2.5, .8, .13); flash(j, col, 500); R.pose(j); play('free'); }
 function gem(i) { if (!G.L.arrows[i].gem) return; const c = G.sim.cellsOf(i), x = c[c.length >> 1], k = GEMS[S.col.set % GEMS.length][1].map(h => [1, 3, 5].map(j => parseInt(h.slice(j, j + 2), 16) / 255)); for (const q of k) R.spark(cellPos(x), DIRS[G.L.g.cells[x].d], q, 6, 5, 1.6, .2); setTimeout(() => play('coin'), 60); const e = $('#gemP'); e.classList.remove('hit'); void e.offsetWidth; e.classList.add('hit'); }
@@ -171,7 +181,7 @@ function erase(i) {
   R.preview(null); G.armed = false; S.erase--; gem(i); const cells = G.sim.cellsOf(i), col = R.T.arrows[G.L.arrows[i].color], ev = G.sim.remove(i, false);
   run(i, 200, (p, k) => { p.thin = 1 - k; }, p => { p.gone = true; R.pose(i); }); for (const c of cells) R.spark(cellPos(c), DIRS[G.L.g.cells[c].d], col, 6, 3, 1, .17);
   play('free'); buzz(15); for (const j of ev.thawed) freed(j, R.T.ice); if (ev.unlocked >= 0) freed(ev.unlocked, R.T.gold);
-  tip(''); badges(); hud(); if (!G.sim.left) win(); else persist();
+  tip(''); badges(); hud(); if (!G.sim.left) return win(); persist(); unstick();
 }
 function wand() {
   if (!S.wand) return shop('wand'); if (G.orb) { if (!G.orb.tray.length) return tip('L\'anneau est déjà vide', 1500); S.wand--; hud(); save(); return relieve(3); } S.wand--; hud(); const g = G; let n = 0;
@@ -253,7 +263,8 @@ function lose(why) {
     on('#cont', e => {
       if (S.coins < price) { play('deny'); return void (e.querySelector('small').textContent = `Il manque ${price - S.coins} pièces`); }
       S.coins -= price; G.conts++; G.over = false; if (G.max !== Infinity) G.lost = Math.max(0, G.max - 2); if (why === 'time') G.time = 45; if (why === 'full') relieve(3);
-      G.sim.st.forEach((s, j) => { if (G.L.arrows[j].kind === 'bomb' && s.fuse < 12) s.fuse = 12; }); badges(); closeSheet(); hud(); save(); persist(); play('free');
+      const bombs = G.L.arrows.map((a, j) => j).filter(j => G.L.arrows[j].kind === 'bomb' && !G.sim.st[j].gone), need = bombs.reduce((n, j) => n + G.sim.need(j), 0); // toujours assez de mèche pour s'en sortir
+      for (const j of bombs) G.sim.st[j].fuse = Math.max(G.sim.st[j].fuse, 12, Math.ceil(need * 1.3) + 5); badges(); closeSheet(); hud(); save(); persist(); play('free');
     });
     const quit = () => { delete S.runs[slotOf(G.id)]; if (stake) { E.loseHeart(S); E.serieLose(S); } save(); };
     on('#again', async () => { const { id, mode } = G; quit(); if (stake && !E.hearts(S).n) return noHearts(() => start(id, mode)); closeSheet(); await open(id, mode, true); enter(); });
@@ -314,19 +325,19 @@ function win() {
   }, 760);
 }
 
-/* ---------- Cadeaux tous les 30 niveaux ---------- */
+/* ---------- Cadeaux tous les 20 niveaux ---------- */
 function unwrap(x, then) {
-  play('win'); buzz([20, 40, 60]);
-  if (x.r) { sheet(`<div class="mid"><h2>Cadeau</h2><div class="big">${svg('gift')}</div><p class="bonus">${E.label(x.r)}</p><button class="cta" id="ok">Continuer</button></div>`, { lock: true }); return on('#ok', then); }
+  play('win'); buzz([20, 40, 60]); const neuf = Object.keys(UNLOCK).find(k => UNLOCK[k] === x.l + 1), up = S.lv === x.l + 1 ? `<p class="up"><b>Palier ${x.l / STEP + 1}</b> Les cubes deviennent plus durs.${neuf ? ` Nouveau : ${INTRO[neuf][0].toLowerCase()}.` : ''}</p>` : '';
+  if (x.r) { sheet(`<div class="mid"><h2>Cadeau</h2><div class="big">${svg('gift')}</div><p class="bonus">${E.label(x.r)}</p>${up}<button class="cta" id="ok">Continuer</button></div>`, { lock: true }); return on('#ok', then); }
   const t = THEMES.find(q => q.id === x.theme);
-  sheet(`<div class="mid"><h2>Tu as gagné</h2><div class="won" style="background:linear-gradient(${t.gl.bgA},${t.gl.bgB});color:${t.ui[0]}">${skinSvg(x.skin, t.gl.arrows)}<b>Thème ${t.nom}</b><b>Flèches ${SKINS[x.skin].nom}</b></div><button class="cta" id="use">Utiliser</button><button class="sub" id="ok">Plus tard</button></div>`, { lock: true });
+  sheet(`<div class="mid"><h2>Tu as gagné</h2><div class="won" style="background:linear-gradient(${t.gl.bgA},${t.gl.bgB});color:${t.ui[0]}">${skinSvg(x.skin, t.gl.arrows)}<b>Thème ${t.nom}</b><b>Flèches ${SKINS[x.skin].nom}</b></div>${up}<button class="cta" id="use">Utiliser</button><button class="sub" id="ok">Plus tard</button></div>`, { lock: true });
   on('#use', () => { S.theme = x.theme; S.skin = x.skin; save(); applyTheme(); then(); }); on('#ok', then);
 }
 // Petit dessin d'un style de flèche, dans les couleurs données
 function skinSvg(id, c) {
   const K = SKINS[id], w = K.w * 50, one = (y, col) => {
     const d = `M8 ${y}H78`, line = (sw, st, x = '') => `<path d="${d}" stroke="${st}" stroke-width="${sw}" ${x}/>`, hd = `<path d="M76 ${y - K.hw * 32}L${76 + K.hl * 44} ${y}L76 ${y + K.hw * 32}z" fill="${col}" stroke="${col}" stroke-width="3"/>`;
-    const over = { ruban: line(w * .62, '#fff', 'opacity=".55"') + line(w * .4, col), raye: line(w, '#fff', 'opacity=".72" stroke-dasharray="7 7" stroke-linecap="butt"'), neon: line(w * .42, '#fff', 'opacity=".9"'), bois: line(w * .16, '#3a1c08', 'opacity=".45" stroke-dasharray="22 5 9 4"') + `<g transform="translate(6 ${w * .27})">${line(w * .1, '#3a1c08', 'opacity=".4" stroke-dasharray="12 6 20 5"')}</g>`, tricot: Array.from({ length: 9 }, (_, i) => `<path d="M${10 + i * 7.5} ${y - w * .4}l5 ${w * .4}l-5 ${w * .4}" stroke="#000" stroke-width="1.6" opacity=".32"/>`).join(''), chrome: `<g transform="translate(0 ${-w * .2})">${line(w * .2, '#fff', 'opacity=".85"')}</g>`, cristal: line(w * .3, '#fff', 'opacity=".5" stroke-dasharray="10 4" stroke-linecap="butt"') }[id] || '';
+    const over = { ruban: line(w * .62, '#fff', 'opacity=".55"') + line(w * .4, col), raye: line(w, '#fff', 'opacity=".72" stroke-dasharray="7 7" stroke-linecap="butt"'), neon: line(w * .42, '#fff', 'opacity=".9"'), bois: line(w * .16, '#3a1c08', 'opacity=".45" stroke-dasharray="22 5 9 4"') + `<g transform="translate(6 ${w * .27})">${line(w * .1, '#3a1c08', 'opacity=".4" stroke-dasharray="12 6 20 5"')}</g>`, tricot: Array.from({ length: 9 }, (_, i) => `<path d="M${10 + i * 7.5} ${y - w * .4}l5 ${w * .4}l-5 ${w * .4}" stroke="#000" stroke-width="1.6" opacity=".32"/>`).join(''), chrome: `<g transform="translate(0 ${-w * .2})">${line(w * .2, '#fff', 'opacity=".85"')}</g>`, cristal: line(w * .3, '#fff', 'opacity=".5" stroke-dasharray="10 4" stroke-linecap="butt"'), ecailles: Array.from({ length: 10 }, (_, i) => `<path d="M${9 + i * 7} ${y - w * .42}q6 ${w * .42} 0 ${w * .84}" stroke="#000" stroke-width="1.5" opacity=".3"/>`).join(''), paillettes: Array.from({ length: 16 }, (_, i) => `<circle cx="${9 + i * 4.4}" cy="${y + ((i * 37) % 9 - 4) / 9 * w * .8}" r="${i % 3 ? .9 : 1.5}" fill="#fff" stroke="none" opacity=".85"/>`).join('') }[id] || '';
     return (id === 'perles' ? line(w * 1.05, col, 'stroke-dasharray="0 9.500"') : line(w, col)) + hd + over;
   };
   return `<svg class="sk" viewBox="0 0 104 64" style="stroke-width:0">${one(18, c[0])}${one(46, c[1])}</svg>`;
@@ -365,7 +376,7 @@ function refresh() {
   const h = E.hearts(S), a = C.account(), serieNext = E.SERIE.find(x => x[0] > S.serie.n)[0], col = E.COL.find((x, i) => S.col.n < x[0]) || E.COL.at(-1), pn = E.passNow(S), pz = E.PASS.find(x => pn.p < x[0]) || E.PASS.at(-1), rk = E.rank(S.tro);
   $$('[data-coins]').forEach(e => { e.textContent = S.coins; }); $('#hN').textContent = S.set.zen ? 'Libre' : h.n;
   $('#hT').textContent = S.set.zen || !h.wait ? '' : `${Math.ceil(h.wait / 60000)} min`;
-  $('#playSub').textContent = `Niveau ${S.lv}, ${TIERS[lvTier(S.lv)].toLowerCase()}`; $('#play').className = 'cta ' + TCLS[lvTier(S.lv)]; $('#play span').textContent = S.runs.c?.id === 'c:' + S.lv ? 'Reprendre' : 'Jouer'; $('#dayDot').hidden = S.day.last === today(); $('#orbDot').hidden = S.seen.includes('orbite');
+  const lt = lvTier(S.lv, S.runs.c?.id === 'c:' + S.lv && !S.runs.c.v); $('#playSub').textContent = `Niveau ${S.lv}, ${TIERS[lt].toLowerCase()}`; $('#play').className = 'cta ' + TCLS[lt]; $('#play span').textContent = S.runs.c?.id === 'c:' + S.lv ? 'Reprendre' : 'Jouer'; $('#dayDot').hidden = S.day.last === today(); $('#orbDot').hidden = S.seen.includes('orbite');
   const tile = (id, txt, k, dot) => { const e = $(id); e.querySelector('b').textContent = txt; e.querySelector('u').style.transform = `scaleX(${Math.min(1, k)})`; e.classList.toggle('dot', dot); };
   tile('#tSerie', S.serie.n, S.serie.n / serieNext, false); tile('#tCol', S.col.n, S.col.n / col[0], E.colReady(S) >= 0); tile('#tPass', pn.p, pn.p / pz[0], E.passReady(S) >= 0); tile('#tLigue', S.tro, rk.next ? (S.tro - rk.from) / (rk.next - rk.from) : 1, false);
   $('#gemI').innerHTML = $('#gemH').innerHTML = gemSvg(S.col.set); $('#tLigue svg').style.color = rk.col; $('#acc').hidden = !!a;
@@ -391,7 +402,7 @@ function welcome() {
 }
 
 // Niveaux déjà réussis avant l'arrivée des cadeaux : on les remet au retour à l'accueil
-function arrears() { if (sheetOn || screen !== 'home') return; for (let l = 30; l <= 240; l += 30) if (S.stars[l]) { const x = E.gift(S, l); if (x) { save(); return unwrap(x, () => { closeSheet(); arrears(); }); } } }
+function arrears() { if (sheetOn || screen !== 'home') return; for (let l = STEP; l <= 400; l += STEP) if (S.stars[l]) { const x = E.gift(S, l); if (x) { save(); return unwrap(x, () => { closeSheet(); arrears(); }); } } }
 $('#play').onclick = () => { play('tap'); if (!calm) { play('go', 4); tween(260, k => { titleFly = 9 * k * k; placeTitle(); }, () => { titleFly = 0; }); setTimeout(launch, 170); } else launch(); };
 const launch = () => { if (G?.id === 'c:' + S.lv && !G.over) { R.zoom = 1; enter(); } else start('c:' + S.lv); };
 $('#quit').onclick = () => { play('tap'); home(); };
@@ -438,15 +449,15 @@ const PANELS = {
     sheet(`${head('Défis')}<button class="orbc" id="goOrb"><span><b>Orbite</b><small>Assemble les couleurs par trois, sept places</small></span><em>${S.runs.o ? 'Reprendre' : 'Niveau ' + S.orb.lv}</em></button><h3>Difficulté</h3>${seg('fT', TIERS.map((n, i) => [i, n]), F.tier, 'wrap')}<h3>Règle</h3>${seg('fM', Object.entries(MODES), F.mode)}<p id="fInfo"></p><button class="cta" id="goFree">Lancer un cube</button>`);
     onSeg('fT', v => { F.tier = +v; save(); upd(); }); onSeg('fM', v => { F.mode = v; save(); upd(); }); upd(); on('#goOrb', () => { play('tap'); start(S.runs.o?.id || 'o:' + S.orb.lv); }); on('#goFree', () => start(`f:${F.tier}:${F.seed}`, F.mode));
   },
-  levels(_, page = Math.floor((S.lv - 1) / 25)) {
-    const a = page * 25 + 1; let h = '';
-    for (let l = a; l < a + 25; l++) { const s = S.stars[l] || 0, ok = l <= S.lv || s || l === a || S.stars[l - 1]; h += `<button data-l="${l}" class="${l === S.lv ? 'cur' : ''} ${TCLS[lvTier(l)]}" ${ok ? '' : 'disabled'} aria-label="Niveau ${l}">${l}${s ? `<i>${svg('star').repeat(s)}</i>` : l % 30 === 0 && !S.paid.includes(l) ? `<i>${svg('gift')}</i>` : ''}</button>`; }
-    sheet(`${head('Niveaux')}<div class="head"><button class="round" id="pv" aria-label="Précédents" ${page ? '' : 'style="visibility:hidden"'}>${svg('back')}</button><b>${a} à ${a + 24}</b><button class="round" id="nx2" aria-label="Suivants">${svg('next')}</button></div><div class="lv">${h}</div>
-      <div class="key"><span><i style="color:#f6a400"></i>Difficile</span><span><i style="color:#e2263f"></i>Extrême</span><span><i style="color:#8a45d6"></i>Cauchemar</span></div><p class="mid">Un thème et des flèches à gagner tous les 30 niveaux. Le premier niveau de chaque page est toujours ouvert.</p>`);
+  levels(_, page = Math.floor((S.lv - 1) / STEP)) {
+    const a = page * STEP + 1; let h = '';
+    for (let l = a; l < a + STEP; l++) { const s = S.stars[l] || 0, ok = l <= S.lv || s || l === a || S.stars[l - 1]; h += `<button data-l="${l}" class="${l === S.lv ? 'cur' : ''} ${TCLS[lvTier(l)]}" ${ok ? '' : 'disabled'} aria-label="Niveau ${l}">${l}${s ? `<i>${svg('star').repeat(s)}</i>` : l % STEP === 0 && !E.gotGift(S, l) ? `<i>${svg('gift')}</i>` : ''}</button>`; }
+    sheet(`${head('Niveaux')}<div class="head"><button class="round" id="pv" aria-label="Précédents" ${page ? '' : 'style="visibility:hidden"'}>${svg('back')}</button><b>Palier ${page + 1}<small>${a} à ${a + STEP - 1}</small></b><button class="round" id="nx2" aria-label="Suivants">${svg('next')}</button></div><div class="lv">${h}</div>
+      <div class="key"><span><i style="color:#f6a400"></i>Difficile</span><span><i style="color:#e2263f"></i>Extrême</span><span><i style="color:#8a45d6"></i>Cauchemar</span></div><p class="mid">Un thème et des flèches à gagner tous les 20 niveaux. À chaque palier, les cubes deviennent plus durs. Le premier niveau d'un palier est toujours ouvert.</p>`);
     on('#pv', () => PANELS.levels(0, page - 1)); on('#nx2', () => PANELS.levels(0, page + 1)); on('.lv button', e => { play('tap'); const l = +e.dataset.l; if (l > S.lv) { S.lv = l; save(); } start('c:' + l, 'classique'); });
   },
   themes(_, tab = 'c') {
-    const cur = THEMES.find(t => t.id === S.theme) || THEMES[0], nx = E.nextGift(S), price = t => t.prix === -1 ? 'Pass du mois' : t.prix < 0 ? 'Niveau ' + -t.prix : svg('coin') + t.prix, lvOf = k => (E.GIFTS.findIndex(g => g[1] === k) + 1) * 30;
+    const cur = THEMES.find(t => t.id === S.theme) || THEMES[0], nx = E.nextGift(S), price = t => t.prix === -1 ? 'Pass du mois' : t.prix < 0 ? 'Niveau ' + -t.prix : svg('coin') + t.prix, lvOf = k => (E.GIFTS.findIndex(g => g[1] === k) + 1) * STEP;
     const list = tab === 'c' ? THEMES.map(t => { const own = S.owned.includes(t.id); return `<button data-t="${t.id}" class="${t.id === S.theme ? 'on' : ''} ${own ? '' : 'off'}" style="background:linear-gradient(${t.gl.bgA},${t.gl.bgB});color:${t.ui[0]}"><div class="dots">${t.gl.arrows.map(c => `<i style="background:${c}"></i>`).join('')}</div><span>${t.nom}</span><em>${t.id === S.theme ? svg('check') : own ? '' : price(t)}</em></button>`; }).join('')
       : Object.keys(SKINS).map(k => { const own = S.skins.includes(k); return `<button data-k="${k}" class="${k === S.skin ? 'on' : ''} ${own ? '' : 'off'}" style="background:linear-gradient(${cur.gl.bgA},${cur.gl.bgB});color:${cur.ui[0]}">${skinSvg(k, cur.gl.arrows)}<span>${SKINS[k].nom}</span><em>${k === S.skin ? svg('check') : own ? '' : 'Niveau ' + lvOf(k)}</em></button>`; }).join('');
     const re = sheetOn && $('#sheet').classList.contains('low'), y = re ? $('.th')?.scrollTop || 0 : 0;

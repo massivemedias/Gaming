@@ -11,6 +11,7 @@ export const SKINS = {
   bois: { nom: 'Bois', w: .18, hw: .375, hl: .49, h: .14, k: 4 }, perles: { nom: 'Perles', w: .165, hw: .35, hl: .46, h: .19, k: 5 },
   neon: { nom: 'Néon', w: .125, hw: .31, hl: .44, h: .12, k: 3 }, tricot: { nom: 'Tricot', w: .19, hw: .38, hl: .48, h: .16, k: 7 },
   chrome: { nom: 'Chrome', w: .165, hw: .36, hl: .49, h: .18, k: 6 }, cristal: { nom: 'Cristal', w: .175, hw: .37, hl: .5, h: .2, k: 8 },
+  ecailles: { nom: 'Écailles', w: .18, hw: .375, hl: .49, h: .17, k: 9 }, paillettes: { nom: 'Paillettes', w: .172, hw: .365, hl: .49, h: .18, k: 10 },
 };
 const TAIL = .3, TIP = .42;
 const V = 32;                       // octets par sommet
@@ -118,7 +119,7 @@ vec3 lit(vec3 base,vec3 n,vec3 v,float gloss,vec3 shade){ float up=n.y*.5+.5, k=
 const ARROW_F = `${HEAD} in vec3 vN; in vec3 vV; in vec3 vT; in vec4 vC; in float vH; in float vL; in float vX; out vec4 o; uniform float uGloss; uniform float uSkin; ${ENV}
 float hs(vec2 p){ return fract(sin(dot(p,vec2(12.99,78.23)))*43758.5); }
 float ns(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hs(i),hs(i+vec2(1.,0.)),f.x),mix(hs(i+vec2(0.,1.)),hs(i+vec2(1.,1.)),f.x),f.y); }
-void main(){ vec3 n=normalize(vN), v=normalize(-vV), c=vC.rgb; float ax=abs(vX), g=uGloss*1.7, dk=1.; int k=int(uSkin+.5);
+void main(){ vec3 n=normalize(vN), v=normalize(-vV), c=vC.rgb; float ax=abs(vX), g=uGloss*1.7, dk=1., sp=0.; int k=int(uSkin+.5);
  if(k==1){ float w=fwidth(vX); float e=smoothstep(.6-w,.6+w,ax)*(1.-smoothstep(.8-w,.8+w,ax)); c=mix(c,mix(c,vec3(1.),.65),e); }
  else if(k==2){ float u=vL*2.1+vX*.24, w=fwidth(u), f=abs(fract(u)-.5); float b=smoothstep(.25-w,.25+w,f); c=mix(c,mix(c,vec3(1.),.74),mix(.5,b,1.-smoothstep(.35,.7,w))); }
  else if(k==3){ float q=1.-smoothstep(.12,.62,ax); vec3 e=c*(.82+.3*vH)+q*(1.05-c)*.85; o=vec4(e,1.); return; }
@@ -127,7 +128,9 @@ void main(){ vec3 n=normalize(vN), v=normalize(-vV), c=vC.rgb; float ax=abs(vX),
  else if(k==6){ vec3 r=reflect(-v,n); float s=smoothstep(-.35,.15,r.y)*.55+smoothstep(.2,.75,r.y)*.6; s*=1.-.55*smoothstep(.0,.12,r.y)*(1.-smoothstep(.12,.34,r.y)); vec3 m=mix(c,vec3(1.),.22); o=vec4(m*(.28+s)+box(r)*.5+pow(1.-max(dot(n,v),0.),4.)*.25,1.); return; }
  else if(k==7){ float u=vL*3.4+ax*1.05, w=fwidth(u), a=1.-smoothstep(.35,.8,w), f=abs(fract(u)-.5)*2.; dk=1.-a*(.42*(1.-smoothstep(.0,.55,1.-f))+.3*(1.-smoothstep(.04,.2,ax))); g*=.12; }
  else if(k==8){ n=normalize(floor(n*2.2+.5)+n*.35); float f=pow(1.-max(dot(normalize(vN),v),0.),2.); c=mix(c,mix(c,vec3(1.),.55),f); g*=2.2; dk=.92+.16*step(.5,fract(vL*1.3+vX*.5)); }
- o=vec4(lit(c,n,v,g,vec3(.42,.42,.5))*mix(.7,1.,smoothstep(0.,.7,vH))*dk,1.);}`;
+ else if(k==9){ vec2 q=vec2(vX*1.5,vL*3.1); float a=1.-smoothstep(.35,.9,fwidth(q.y)), r=floor(q.y); q.x+=mod(r,2.)*.5; float d=length(vec2(fract(q.x)-.5,fract(q.y)*.62)); dk=1.-a*.5*smoothstep(.34,.6,d); c=mix(c,mix(c,vec3(1.),.4),a*(1.-smoothstep(.0,.42,d))); g*=1.3; }
+ else if(k==10){ vec2 q=vec2(vL*8.,vX*3.2); float a=1.-smoothstep(.7,1.7,fwidth(q.x)), h=hs(floor(q)), t=fract(h*17.+v.x*3.+v.y*2.3+n.x*.6), e=1.-smoothstep(.28,.5,length(fract(q)-.5)); dk=1.-a*.34*h; sp=a*e*smoothstep(.72,1.,t)*.85; g*=1.3; }
+ o=vec4(lit(c,n,v,g,vec3(.42,.42,.5))*mix(.7,1.,smoothstep(0.,.7,vH))*dk+sp*(c*.4+.6),1.);}`;
 
 const SHADOW_V = `${HEAD}${XF}
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec4 aS; layout(location=3) in float aW; layout(location=4) in vec4 aCol;

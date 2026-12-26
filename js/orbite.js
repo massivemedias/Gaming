@@ -5,7 +5,7 @@ import { Sim, generate, mechanics, fit, STYLES, OTHER, rng, hash } from './gen.j
 export const CAP = 7;
 const SAFE = ['two', 'gold', 'turns', 'gates', 'ice'];
 
-function solution(L, seed) { // un ordre de sortie valide, au hasard
+export function solution(L, seed) { // un ordre de sortie valide, au hasard
   const s = new Sim(L), R = rng(seed), o = [];
   while (s.left) { const f = s.free(), i = f[(R() * f.length) | 0], r = s.test(i); if (r.kind === 'park') s.park(i, r.steps); else { s.remove(i, false); o.push(i); } }
   return o;
@@ -50,10 +50,10 @@ export function orbit(lv) {
   const spec = fit({ tier, n, shape: lv < 4 || R() < .5 ? 'cube' : OTHER[(R() * OTHER.length) | 0], cover: .97, ...STYLES[lv < 4 ? 1 : (R() * STYLES.length) | 0], deep: .8, tangle: .5 + tier * .15, picks: 3, wrap: true });
   mechanics(R, lv < 10 ? 0 : lv < 30 ? 1 : 2, n, m => SAFE.includes(m), spec);
   const L = generate(spec, hash('orbite', lv, 1)), K = lv < 4 ? 4 : lv < 12 || (tier < 2 && lv % 2) ? 5 : 6, open = Math.min(K, 3 + (lv > 3) + (lv > 15 || tier > 1));
-  const want = [1, .7, .35, .15][tier]; let best = null, bs = 9;
+  const want = [1, .7, .35, .15][tier]; let best = null, bs = 9; // L.way : graine de la solution qui a servi au coloriage
   for (let k = 0; k < 10; k++) { // garde le coloriage dont la difficulté colle au palier, et qu'un bon joueur gagne
-    const col = colorize(L, K, open, hash('orbite', lv, k, 'c')); let easy = 0, ok = 0; for (let x = 0; x < 4; x++) easy += trial(L, col, false, x + 1) / 4; for (let x = 0; x < 2; x++) ok += trial(L, col, true, x + 9) / 2;
-    const e = Math.abs(easy - want) + (1 - ok) * 2; if (e < bs) { bs = e; best = col; } if (bs < .13) break;
+    const way = hash('orbite', lv, k, 'c'), col = colorize(L, K, open, way); let easy = 0, ok = 0; for (let x = 0; x < 4; x++) easy += trial(L, col, false, x + 1) / 4; for (let x = 0; x < 2; x++) ok += trial(L, col, true, x + 9) / 2;
+    const e = Math.abs(easy - want) + (1 - ok) * 2; if (e < bs) { bs = e; best = col; L.way = way; } if (bs < .13) break;
   }
   L.arrows.forEach((a, i) => { a.oc = best[i]; a.color = best[i] < 0 ? 6 : best[i]; a.gem = best[i] < 0; });
   L.K = K; return L;
