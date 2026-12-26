@@ -14,7 +14,7 @@ const ease = { out: t => 1 - (1 - t) ** 3, back: t => 1 + 2.4 * (t - 1) ** 3 + 1
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, today = E.today;
 
 /* ---------- Sauvegarde ---------- */
-const KEY = 'decube'; let S;
+const KEY = 'decube'; /* ne jamais renommer : c'est la partie des joueurs */ let S;
 try { S = E.upgrade(JSON.parse(localStorage.getItem(KEY))); } catch { S = E.fresh(); }
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* stockage indisponible */ } };
 let syncT; const save = () => { S.t = Date.now(); store(); if (C.account()) { clearTimeout(syncT); syncT = setTimeout(sync, 4000); } };
@@ -23,7 +23,7 @@ navigator.storage?.persist?.().catch(() => {});
 /* ---------- Rendu à la demande ---------- */
 let R;
 try { R = new Renderer($('#gl')); } catch (e) {
-  document.body.innerHTML = '<p style="padding:40px 24px;font-size:18px">Ce navigateur ne gère pas WebGL 2. Mets-le à jour, puis rouvre Décube.</p>'; throw e;
+  document.body.innerHTML = '<p style="padding:40px 24px;font-size:18px">Ce navigateur ne gère pas WebGL 2. Mets-le à jour, puis rouvre Dedalo.</p>'; throw e;
 }
 let raf = 0, prev = 0, slow = 0, frames = 0, screen = 'home', touching = false, lastInput = performance.now(); const tweens = new Set(), vel = { x: 0, y: 0 };
 try { R.dprCap = +localStorage.getItem(KEY + '-dpr') || R.dprCap; R.resize(); } catch { /* valeur par défaut */ }
@@ -38,7 +38,7 @@ function frame(now) {
   if (!touching) {
     if (Math.abs(vel.x) > .03 || Math.abs(vel.y) > .03) { R.turn(vel.x * dt, vel.y * dt); const f = Math.exp(-dt * 2.7); vel.x *= f; vel.y *= f; busy = true; } else vel.x = vel.y = 0;
     if (R.upright(1 - Math.exp(-dt * 3.5))) busy = true;
-    if (screen === 'home' && !calm && !sheetOn && Math.abs(vel.x) < .4 && now - lastInput < 30000) { R.turn(.3 * dt, 0); busy = true; }
+    if (screen === 'home' && !calm && !sheetOn && Math.abs(vel.x) < .4 && now - lastInput < 30000) { R.turn(.3 * dt, 0); titleT += dt; placeTitle(); busy = true; }
   }
   if (R.follow(dt)) busy = true;
   if (R.step(dt)) busy = true;
@@ -333,7 +333,7 @@ function skinSvg(id, c) {
 }
 
 /* ---------- Navigation ---------- */
-function show(n) { screen = n; $$('.screen').forEach(e => e.classList.toggle('on', e.id === n)); }
+function show(n) { screen = n; if (n !== 'home') R.title = null; $$('.screen').forEach(e => e.classList.toggle('on', e.id === n)); }
 function enter() {
   show('game'); hud(); combo = 0; lastTick = performance.now(); R.shift = G.orb ? .1 : -.02; vel.x = vel.y = 0; const g = G, L = G.L;
   R.aim(-1.7, .3); if (calm) R.aim(-.65, .5); else { R.aim(-.65, .5, false); R.rate = 7; }
@@ -346,9 +346,15 @@ async function start(id, mode) {
   if (id[0] === 'c' && !S.set.zen && !E.hearts(S).n && S.runs.c?.id !== id) return noHearts(() => start(id, mode));
   closeSheet(); await open(id, mode); enter();
 }
+// Titre en relief : suit la place du h1, se balance doucement, et sa flèche part quand on touche Jouer
+let titleT = 0, titleFly = 0;
+function placeTitle() {
+  if (screen !== 'home' || document.body.classList.contains('peek')) { R.title = null; return; }
+  const b = $('h1').getBoundingClientRect(), t = titleT; R.title = { x: b.left + b.width / 2, y: b.top + b.height * .54, w: Math.min(b.width * .8, 330, b.height * 3), q: qmul(qaxis(0, 1, 0, calm ? 0 : Math.sin(t * .9) * .16), qaxis(1, 0, 0, -.3 + (calm ? 0 : Math.sin(t * .7) * .05))), fly: titleFly }; R.dirty = true;
+}
 function frameHome() { // centre le cube dans l'espace libre entre le titre et les boutons
   const b = $('#hole').getBoundingClientRect(); R.pan = [0, 0]; R.shift = 0; R.zoom = 1; R.cam(); const px = R.radius * R.f * R.h / 2;
-  R.zoom = Math.max(.3, Math.min(1.2, Math.min(b.height * 1.12, R.w * .98) / 2 * R.camZ / px)); R.cam(); R.shift = (R.h / 2 - (b.top + b.height / 2)) * R.camZ / px; R.dirty = true;
+  R.zoom = Math.max(.3, Math.min(1.2, Math.min(b.height * 1.12, R.w * .98) / 2 * R.camZ / px)); R.cam(); R.shift = (R.h / 2 - (b.top + b.height / 2)) * R.camZ / px; R.dirty = true; placeTitle();
 }
 async function home() {
   closeSheet(); persist(); V = []; R.toks = []; show('home'); tip(''); vel.x = vel.y = 0; lastInput = performance.now(); refresh(); await open('c:' + S.lv); if (screen !== 'home') return;
@@ -386,7 +392,8 @@ function welcome() {
 
 // Niveaux déjà réussis avant l'arrivée des cadeaux : on les remet au retour à l'accueil
 function arrears() { if (sheetOn || screen !== 'home') return; for (let l = 30; l <= 240; l += 30) if (S.stars[l]) { const x = E.gift(S, l); if (x) { save(); return unwrap(x, () => { closeSheet(); arrears(); }); } } }
-$('#play').onclick = () => { play('tap'); if (G?.id === 'c:' + S.lv && !G.over) { R.zoom = 1; enter(); } else start('c:' + S.lv); };
+$('#play').onclick = () => { play('tap'); if (!calm) { play('go', 4); tween(260, k => { titleFly = 9 * k * k; placeTitle(); }, () => { titleFly = 0; }); setTimeout(launch, 170); } else launch(); };
+const launch = () => { if (G?.id === 'c:' + S.lv && !G.over) { R.zoom = 1; enter(); } else start('c:' + S.lv); };
 $('#quit').onclick = () => { play('tap'); home(); };
 $('#bHint').onclick = () => G && !G.over && hint();
 $('#bErase').onclick = () => { if (!G || G.over) return; if (!S.erase) return shop('erase'); G.armed = !G.armed; hud(); tip(G.armed ? 'Touche la flèche à effacer' : ''); };
@@ -394,10 +401,10 @@ $('#bWand').onclick = () => G && !G.over && wand();
 
 /* ---------- Panneaux ---------- */
 let sheetOn = false, locked = false;
-function sheet(html, o = {}) { if (!o.low && $('#sheet').classList.contains('low')) unframe(); $('#sheet').classList.toggle('low', !!o.low); document.body.classList.toggle('peek', !!o.low); locked = !!o.lock; sheetOn = true; const s = $('#sheet'); s.innerHTML = html; s.scrollTop = 0; s.classList.add('on'); $('#veil').classList.toggle('on', !o.clear); on('#x', () => { play('tap'); closeSheet(); }); wake(); }
+function sheet(html, o = {}) { if (!o.low && $('#sheet').classList.contains('low')) unframe(); $('#sheet').classList.toggle('low', !!o.low); document.body.classList.toggle('peek', !!o.low); placeTitle(); locked = !!o.lock; sheetOn = true; const s = $('#sheet'); s.innerHTML = html; s.scrollTop = 0; s.classList.add('on'); $('#veil').classList.toggle('on', !o.clear); on('#x', () => { play('tap'); closeSheet(); }); wake(); }
 // Pendant le choix d'un thème, le cube se place dans la partie visible de l'écran
 function frameTop() { const top = 80, h = R.h - $('#sheet').offsetHeight - top; if (h < 90) return; R.pan = [0, 0]; R.shift = 0; R.zoom = 1; R.cam(); const px = R.radius * R.f * R.h / 2; R.zoom = Math.max(.25, Math.min(h * 1.08, R.w * .98) / 2 * R.camZ / px); R.cam(); R.shift = (R.h / 2 - (top + h / 2)) * R.camZ / px; R.dirty = true; wake(); }
-function unframe() { document.body.classList.remove('peek'); if (screen === 'home') frameHome(); else { R.shift = G?.orb ? .1 : -.02; R.zoom = 1; R.pan = [0, 0]; } R.dirty = true; }
+function unframe() { document.body.classList.remove('peek'); placeTitle(); if (screen === 'home') frameHome(); else { R.shift = G?.orb ? .1 : -.02; R.zoom = 1; R.pan = [0, 0]; } R.dirty = true; }
 function closeSheet() { if ($('#sheet').classList.contains('low')) unframe(); sheetOn = locked = false; $('#sheet').classList.remove('on'); $('#veil').classList.remove('on'); lastTick = performance.now(); refresh(); wake(); }
 $('#veil').onclick = () => { if (!locked) closeSheet(); };
 const on = (s, f) => $$(s).forEach(e => e.addEventListener('click', ev => f(e, ev)));
@@ -412,7 +419,7 @@ const PANELS = {
     sheet(`${head('Réglages')}${acc ? `<label class="row"><span>Compte Google<small>Partie sauvegardée en ligne</small></span><input id="pseudo" maxlength="20" value="${acc.name.replace(/[&"<>]/g, '')}" aria-label="Prénom affiché dans la ligue"></label>` : '<button class="sub" id="g1" style="margin:0 0 8px">Continuer avec Google</button>'}${sw('sound', 'Sons')}${canVibrate ? sw('haptic', 'Vibrations') : ''}${sw('zen', 'Mode tranquille', 'Erreurs et cœurs illimités, sauf en mode sans faute')}
       <button class="sub" id="thm">Thèmes et flèches</button><h3>Transparence du cube</h3>${seg('sGlass', [[0, 'Opaque'], [1, 'Voilé'], [2, 'Clair']], t.glass)}<h3>Vitesse de rotation</h3>${seg('sSpeed', [[0, 'Lente'], [1, 'Normale'], [2, 'Rapide']], t.speed)}
       <h3>Gestes</h3><p style="margin:0">Glisse pour tourner, pince pour zoomer, glisse à deux doigts pour déplacer. Garde le doigt sur une flèche pour voir son trajet sans la lancer.</p>
-      ${inApp ? '' : `<h3>Installer sur le téléphone</h3><p style="margin:0">${ios ? 'Dans Safari : bouton Partager, puis « Sur l\'écran d\'accueil ». Le jeu marche ensuite sans réseau.' : 'Menu du navigateur, puis « Installer l\'application ». Le jeu marche ensuite sans réseau.'}</p>${installEv ? '<button class="sub" id="inst">Installer Décube</button>' : ''}`}
+      ${inApp ? '' : `<h3>Installer sur le téléphone</h3><p style="margin:0">${ios ? 'Dans Safari : bouton Partager, puis « Sur l\'écran d\'accueil ». Le jeu marche ensuite sans réseau.' : 'Menu du navigateur, puis « Installer l\'application ». Le jeu marche ensuite sans réseau.'}</p>${installEv ? '<button class="sub" id="inst">Installer Dedalo</button>' : ''}`}
       ${screen === 'game' ? '<button class="sub" id="again">Recommencer ce cube</button>' : ''}${acc ? '<button class="sub" id="gout">Se déconnecter</button>' : ''}`);
     on('#thm', () => { play('tap'); PANELS.themes(); }); on('#g1', signIn); on('#gout', () => { C.logout(); refresh(); PANELS.settings(); }); $('#pseudo')?.addEventListener('change', e => { C.rename(e.target.value); save(); });
     on('[role=switch]', e => { const k = e.dataset.k; t[k] = !t[k]; e.setAttribute('aria-checked', t[k]); applySet(); save(); play('tap'); if (k === 'zen' && G && !G.over && G.mode === 'classique') { G.max = t.zen || G.lv === 1 ? Infinity : 3; if (G.max !== Infinity) G.lost = Math.min(G.lost, 2); if (screen === 'game') hud(); } });
