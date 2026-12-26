@@ -27,9 +27,9 @@ export const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 
 
 /* ---------- Trajectoires : ligne centrale échantillonnée sur la surface ---------- */
 // Échantillon = [s, px,py,pz, nx,ny,nz, sx,sy,sz]
-const ST = 10, EDGE = .2, TURN = .32, BEV = .15;
-export function makeTrack(g, seq, exitDir) {
-  const out = []; let s = 0, last = null;
+const ST = 10, EDGE = .2, TURN = .32, BEV = .15, JUMP = .01;
+export function makeTrack(g, seq, exitDir, fine = 6) {
+  let out = []; const jumps = []; let s = 0, last = null;
   const push = (p, n, side) => {
     if (last) { const d = Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]); if (d < 1e-5) return; s += d; }
     last = p; out.push(s, ...p, ...n, ...side);
@@ -38,25 +38,27 @@ export function makeTrack(g, seq, exitDir) {
     const C = g.cells[c], A = DIRS[d1], B = DIRS[d2];
     return [C.px + A[0] * a + B[0] * b, C.py + A[1] * a + B[1] * b, C.pz + A[2] * a + B[2] * b];
   };
-  const mids = [];
+  const mids = [], bend = fine > 4 ? 4 : 3;
   for (let k = 0; k < seq.length; k++) {
-    const { c, i, o } = seq[k], n = DIRS[g.cells[c].d], prevFold = k && g.nt[seq[k - 1].c * 6 + seq[k - 1].o] !== 0;
-    const next = seq[k + 1], fold = next && g.nt[c * 6 + o] !== 0;
+    const { c, i, o } = seq[k], n = DIRS[g.cells[c].d], { jump, land } = seq[k], prevFold = k && !land && g.nt[seq[k - 1].c * 6 + seq[k - 1].o] !== 0;
+    const next = seq[k + 1], fold = next && !jump && g.nt[c * 6 + o] !== 0;
     const sI = cross(n, DIRS[i]), sO = cross(n, DIRS[o]);
-    push(at(c, i, prevFold ? -.5 + EDGE : -.5), n, sI);
-    if (i === o) { mids.push(s + (prevFold ? .5 - EDGE : .5)); }
+    if (land) { push(at(c, i, 0), n, sI); mids.push(s); }
+    else push(at(c, i, prevFold ? -.5 + EDGE : -.5), n, sI);
+    if (jump) { push(at(c, i, 0), n, sI); mids.push(s); jumps.push(s); s += JUMP; last = null; continue; }
+    if (land) { /* déjà posé au centre */ } else if (i === o) { mids.push(s + (prevFold ? .5 - EDGE : .5)); }
     else {
       const s0 = s;
-      for (let a = 0; a <= 6; a++) {
-        const t = a / 6 * Math.PI / 2, u = 1 - Math.sin(t), v = 1 - Math.cos(t), S = Math.sin(t), K = Math.cos(t);
+      for (let a = 0; a <= fine; a++) {
+        const t = a / fine * Math.PI / 2, u = 1 - Math.sin(t), v = 1 - Math.cos(t), S = Math.sin(t), K = Math.cos(t);
         push(at(c, i, -TURN * u, o, TURN * v), n, [sI[0] * K + sO[0] * S, sI[1] * K + sO[1] * S, sI[2] * K + sO[2] * S]);
       }
       mids.push((s0 + s) / 2 + .09);
     }
     if (fold) {
       const m = DIRS[g.cells[next.c].d], A = at(c, o, .5 - EDGE), C = at(c, o, .5), B = at(next.c, next.i, -.5 + EDGE);
-      for (let a = 0; a <= 4; a++) {
-        const t = a / 4, u = 1 - t, nn = [0, 1, 2].map(j => n[j] * u + m[j] * t), l = Math.hypot(...nn);
+      for (let a = 0; a <= bend; a++) {
+        const t = a / bend, u = 1 - t, nn = [0, 1, 2].map(j => n[j] * u + m[j] * t), l = Math.hypot(...nn);
         push([0, 1, 2].map(j => u * u * A[j] + 2 * u * t * C[j] + t * t * B[j]), nn.map(x => x / l), sO);
       }
     } else push(at(c, o, .5), n, sO);
@@ -66,7 +68,13 @@ export function makeTrack(g, seq, exitDir) {
     const n = DIRS[g.cells[end.c].d], D = DIRS[end.o], b = at(end.c, end.o, .5), side = cross(n, D);
     for (const d of [1, 2, 4, 7, 11, 17, 26]) { const l = d * d * .012; push([0, 1, 2].map(j => b[j] + D[j] * d + n[j] * l), n, side); }
   }
-  return { a: new Float32Array(out), n: out.length / ST, mids, edge, end: s };
+  // Sur une ligne droite, seuls les deux bouts comptent
+  const keep = [], N = out.length / ST, same = (i, j) => { for (let k = 4; k < 10; k++) if (Math.abs(out[i * ST + k] - out[j * ST + k]) > 1e-4) return false; return true; };
+  for (let i = 0; i < N; i++) {
+    if (i && out[i * ST] < edge - .01 && same(i, i - 1) && same(i, i + 1) && !jumps.some(j => Math.abs(out[i * ST] - j) < .02)) continue;
+    for (let k = 0; k < ST; k++) keep.push(out[i * ST + k]);
+  }
+  return { a: new Float32Array(keep), n: keep.length / ST, mids, edge, end: s, jumps };
 }
 export function trackAt(T, s, o) {
   const a = T.a; let lo = 0, hi = T.n - 1;
@@ -146,6 +154,9 @@ const PT_V = `${HEAD}${XF} layout(location=0) in vec4 aP; layout(location=1) in 
 void main(){ vec3 v=view(aP.xyz); gl_Position=proj(v); gl_PointSize=max(1.,uPx*abs(aP.w)*uS/-v.z); vC=aC; vR=aP.w*40.+float(gl_VertexID);}`;
 const PT_F = `${HEAD} in vec4 vC; flat in float vR; out vec4 o; void main(){ vec2 p=gl_PointCoord-.5; float c=cos(vR),s=sin(vR); p=mat2(c,-s,s,c)*p; vec2 q=abs(p)-.22; float d=length(max(q,0.))+min(max(q.x,q.y),0.)-.08; float a=1.-smoothstep(-.03,.03,d); if(a*vC.a<.02) discard; o=vec4(vC.rgb,vC.a*a);}`;
 
+// Cristaux à collectionner : nom, [clair, moyen, reflet]
+export const GEMS = [['Quartz rose', ['#ff9fc0', '#e8558c', '#ffd9e6']], ['Émeraude', ['#4fd69c', '#119a63', '#c3f6df']], ['Saphir', ['#6aa8ff', '#2461d8', '#d2e4ff']], ['Ambre', ['#ffc04d', '#e08a00', '#ffebc2']], ['Améthyste', ['#b98bff', '#7a3fe0', '#e6d8ff']], ['Rubis', ['#ff6b6b', '#c81e3a', '#ffd0d0']], ['Aigue-marine', ['#74e4ec', '#1f9fb0', '#d9fbff']], ['Obsidienne', ['#6b6f86', '#24263a', '#c9ccdd']]];
+
 /* ---------- Moteur ---------- */
 export class Renderer {
   constructor(canvas) {
@@ -157,8 +168,22 @@ export class Renderer {
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.init(); if (this.level) this.setLevel(this.level, this.poses); this.onrestore?.(); });
     this.init();
   }
-  // Plateau tournant : le cube reste toujours droit
-  aim(yaw, pitch) { this.yaw = yaw; this.pitch = Math.max(-1.42, Math.min(1.42, pitch)); this.q = qmul(qaxis(1, 0, 0, this.pitch), qaxis(0, 1, 0, this.yaw)); this.dirty = true; }
+  /* Orientation : `goal` est la cible, `q` la suit en douceur à chaque image. */
+  aim(yaw, pitch, now = true) { this.goal = qmul(qaxis(1, 0, 0, pitch), qaxis(0, 1, 0, yaw)); this.top = 2; if (now) this.q = this.goal; this.rate = 14; this.dirty = true; }
+  // Axe du cube qui pointe vers le haut de l'écran (0..5), avec un peu d'inertie pour ne pas hésiter
+  upAxis() {
+    let b = this.top ?? 2, bs = qrot(this.goal, DIRS[b])[1] + .14;
+    for (let d = 0; d < 6; d++) { const y = qrot(this.goal, DIRS[d])[1]; if (y > bs) { bs = y; b = d; } }
+    this.top = b; return qrot(this.goal, DIRS[b]);
+  }
+  turn(dx, dy) { // la surface suit le doigt, dans les deux sens et sans butée
+    const u = this.upAxis(); this.goal = qnorm(qmul(qmul(qaxis(1, 0, 0, dy), qaxis(u[0], u[1], u[2], dx)), this.goal)); this.rate = 30; this.dirty = true;
+  }
+  upright(k) { const u = this.upAxis(), a = Math.atan2(u[0], u[1]) * Math.hypot(u[0], u[1]); if (Math.abs(a) < .0015) return false; this.goal = qnorm(qmul(qaxis(0, 0, 1, a * k), this.goal)); return true; }
+  follow(dt) {
+    const a = this.q, b = this.goal, d = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]); if (d > .9999995) { if (a !== b) { this.q = b; this.dirty = true; } return false; }
+    this.q = qslerp(a, b, 1 - Math.exp(-dt * this.rate)); this.dirty = true; return true;
+  }
   init() {
     const gl = this.gl = this.cv.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', stencil: false });
     if (!gl) throw new Error('WebGL2 absent');
@@ -183,8 +208,8 @@ export class Renderer {
     bind('spr'); [3, 3, 3, 4].reduce((o, n, i) => (attr(i, n, F, false, 52, o, 1), o + n * 4), 0);
     bind('pt'); attr(0, 4, F, false, 32, 0); attr(1, 4, F, false, 32, 16);
     gl.bindVertexArray(null);
-    this.atlas = document.createElement('canvas'); this.atlas.width = this.atlas.height = 1024; this.ax = this.atlas.getContext('2d');
-    this.tex = gl.createTexture(); this.tileKey = [];
+    this.tile = document.createElement('canvas'); this.tile.width = this.tile.height = 128; this.ax = this.tile.getContext('2d', { willReadFrequently: true });
+    this.tex = gl.createTexture(); this.tiles = new Map(); this.multi = gl.getExtension('WEBGL_multi_draw');
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     this.resize(true);
   }
@@ -196,14 +221,14 @@ export class Renderer {
   }
   setTheme(t) {
     this.T = Object.fromEntries(Object.entries(t.gl).map(([k, v]) => [k, Array.isArray(v) ? v.map(hex) : typeof v === 'string' ? hex(v) : v]));
-    this.tileKey = []; this.drawBadges();
+    this.tiles.clear(); this.drawBadges();
     this.key = []; if (this.level) for (let i = 0; i < this.level.arrows.length; i++) this.pose(i);
     this.dirty = true;
   }
 
   /* --- Chargement d'un niveau --- */
   setLevel(L, poses) {
-    const gl = this.gl, g = L.g; this.level = L; this.poses = poses; this.parts = []; this.burst = 0;
+    const gl = this.gl, g = L.g, big = L.spec.n > 10, fine = L.spec.n > 11 ? 3 : L.spec.n > 8 ? 4 : 6; this.level = L; this.big = big; this.poses = poses; this.parts = []; this.burst = 0;
     this.center = [g.X / 2, g.Y / 2, g.Z / 2]; this.radius = Math.hypot(g.X, g.Y, g.Z) / 2;
     const va = [], T1 = [0, .35, .7, 1];
     g.cells.forEach((c, i) => {
@@ -227,18 +252,20 @@ export class Renderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.b.glass); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(va), gl.STATIC_DRAW);
     // Un emplacement par flèche, plus un pour l'aperçu de trajectoire
     let base = 0; this.slots = L.arrows.map((ar, i) => {
-      const f = makeTrack(g, [...ar.body, ...ar.ray], ar.exit), len = f.mids[ar.body.length - 1] - f.mids[0] + TAIL + TIP;
+      const f = makeTrack(g, [...ar.body, ...ar.ray], ar.exit, fine), len = f.mids[ar.body.length - 1] - f.mids[0] + TAIL + TIP;
       const s = { f, len: ar.body.length, base }; let cap = maxWindow(f, len + .1);
-      if (ar.two) { s.b = makeTrack(g, [...ar.body].reverse().map(x => ({ c: x.c, i: opp(x.o), o: opp(x.i) })).concat(ar.two.ray), ar.two.exit); cap = Math.max(cap, maxWindow(s.b, len + .1)); }
-      s.cap = cap + 22; base += s.cap; return s;
+      if (ar.two) { s.b = makeTrack(g, [...ar.body].reverse().map(x => ({ c: x.c, i: opp(x.o), o: opp(x.i) })).concat(ar.two.ray), ar.two.exit, fine); cap = Math.max(cap, maxWindow(s.b, len + .1)); }
+      s.cap = cap + 22 + f.jumps.length * 4 + (s.b ? s.b.jumps.length * 4 : 0); base += s.cap; return s;
     });
-    this.slots.push({ base, cap: 420 }); base += 420;
+    this.slots.push({ base, cap: 420 });
     this.buf = new ArrayBuffer(base * PV * V); this.f32 = new Float32Array(this.buf); this.i8 = new Int8Array(this.buf); this.u8 = new Uint8Array(this.buf);
-    const mk = (list, buf) => { const idx = new Uint32Array((base - 1) * list.length * 6); let k = 0; for (let r = 0; r < base - 1; r++) for (const [p, q] of list) { const v = r * PV; idx[k++] = v + p; idx[k++] = v + q; idx[k++] = v + PV + p; idx[k++] = v + q; idx[k++] = v + PV + q; idx[k++] = v + PV + p; } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW); };
-    gl.bindVertexArray(null); mk([[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6]], this.b.idx); mk([[0, 3], [3, 6]], this.b.idxS);
-    this.live = new Set(); this.key = []; this.hold = true;
-    for (let i = 0; i < L.arrows.length; i++) this.pose(i);
-    this.hold = false; gl.bindBuffer(gl.ARRAY_BUFFER, this.b.arrow); gl.bufferData(gl.ARRAY_BUFFER, this.u8, gl.STATIC_DRAW); this.liveBuf = new Uint8Array(0);
+    // Les flèches au repos sont rangées bout à bout pour partir en un seul appel de dessin
+    this.live = new Set(); this.key = []; this.hold = true; let cur = 0;
+    for (let i = 0; i < L.arrows.length; i++) { const S = this.slots[i]; S.base = cur; this.pose(i); cur += L.arrows[i].pads ? S.cap : S.n; }
+    this.hold = false; const rows = Math.max(cur, 3000); this.maxRows = rows;
+    const mk = (list, buf) => { const idx = new Uint32Array((rows - 1) * list.length * 6); let k = 0; for (let r = 0; r < rows - 1; r++) for (const [p, q] of list) { const v = r * PV; idx[k++] = v + p; idx[k++] = v + q; idx[k++] = v + PV + p; idx[k++] = v + q; idx[k++] = v + PV + q; idx[k++] = v + PV + p; } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW); return list.length * 6; };
+    gl.bindVertexArray(null); this.per = mk(big ? [[0, 2], [2, 4], [4, 6]] : [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6]], this.b.idx); this.perS = mk([[0, 3], [3, 6]], this.b.idxS);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.b.arrow); gl.bufferData(gl.ARRAY_BUFFER, this.u8.subarray(0, Math.max(1, cur) * PV * V), gl.STATIC_DRAW); this.liveBuf = new Uint8Array(0);
     this.preview(null); this.dirty = true;
   }
 
@@ -258,7 +285,7 @@ export class Renderer {
     const { T, s0, s1 } = this.span(i); let c = this.T.arrows[ar.color];
     const st = this.states?.[i];
     if (st?.ice > 0) c = c.map((v, k) => v * .22 + this.T.ice[k] * .78);
-    else if (st?.locked) c = c.map((v, k) => v * .25 + this.T.lock[k] * .75);
+    else if (st?.locked && ar.kind === 'lock') c = c.map((v, k) => v * .25 + this.T.lock[k] * .75);
     if (p.flash > 0) { const f = p.flash, k = p.flashCol || this.T.bad; c = c.map((v, j) => v + (k[j] - v) * f); }
     if (p.lift > 0) c = c.map(v => v + (1 - v) * .22 * p.lift);
     // S'amincit une fois sortie du cube
@@ -272,7 +299,9 @@ export class Renderer {
     {
       const { T, s0, s1, c, wide, two, a } = o, L = s1 - s0, tmp = this._t || (this._t = new Float32Array(9));
       const R = Math.min(255, c[0] * 255), G = Math.min(255, c[1] * 255), B = Math.min(255, c[2] * 255), al = a * 255;
-      const emit = (s, w) => {
+      const J = T.jumps; let jk = 0; while (jk < J.length && J[jk] < s0) jk++;
+      const emit = (s, w) => { while (jk < J.length && s > J[jk]) { row(J[jk], w); row(J[jk], 0); row(J[jk] + JUMP, 0); row(J[jk] + JUMP, w); jk++; } row(s, w); };
+      const row = (s, w) => {
         if (n >= S.cap) return; trackAt(T, s, tmp); w *= wide;
         const v0 = (B0 + n) * PV * V; f32[v0 / 4] = tmp[0]; f32[v0 / 4 + 1] = tmp[1]; f32[v0 / 4 + 2] = tmp[2];
         for (let k = 0; k < 3; k++) { i8[v0 + 12 + k] = tmp[3 + k] * 127; i8[v0 + 16 + k] = tmp[6 + k] * 127; }
@@ -305,17 +334,16 @@ export class Renderer {
   setBadges(list) { this.badges = list; this.drawBadges(); }
   drawBadges() {
     if (!this.T) return;
-    const gl = this.gl, x = this.ax; let touched = false;
+    const gl = this.gl, x = this.ax; let touched = false; gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    if (!this.up) { gl.texStorage2D(gl.TEXTURE_2D, 8, gl.RGBA8, 1024, 1024); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); this.up = true; this.tiles.clear(); }
+    const keys = this.badges.map(b => b.kind + b.text); if (this.tiles.size + new Set(keys.filter(k => !this.tiles.has(k))).size > 64) this.tiles.clear();
     this.badges.forEach((b, i) => {
-      if (i > 63) return; const key = b.kind + b.text; if (this.tileKey[i] === key) return; this.tileKey[i] = key; touched = true;
-      const X = i % 8 * 128, Y = (i >> 3) * 128; x.save(); x.clearRect(X, Y, 128, 128); x.beginPath(); x.rect(X, Y, 128, 128); x.clip(); x.translate(X + 64, Y + 64); this.icon(x, b); x.restore();
+      const key = keys[i]; if (this.tiles.has(key) || this.tiles.size > 63) return; const t = this.tiles.size; this.tiles.set(key, t); touched = true;
+      x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, 128, 128); x.translate(64, 64); this.icon(x, b); gl.texSubImage2D(gl.TEXTURE_2D, 0, t % 8 * 128, (t >> 3) * 128, gl.RGBA, gl.UNSIGNED_BYTE, this.tile);
     });
-    if (touched || !this.up) {
-      gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlas); gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); this.up = true;
-    }
+    if (touched) gl.generateMipmap(gl.TEXTURE_2D);
     const a = new Float32Array(this.badges.length * 13);
-    this.badges.forEach((b, i) => a.set([...b.p, ...b.n, ...b.t, i, b.size, b.flat ? 1 : 0, b.alpha ?? 1], i * 13));
+    this.badges.forEach((b, i) => a.set([...b.p, ...b.n, ...b.t, this.tiles.get(keys[i]) ?? 0, b.size, b.flat ? 1 : 0, b.alpha ?? 1], i * 13));
     gl.bindBuffer(gl.ARRAY_BUFFER, this.b.spr); gl.bufferData(gl.ARRAY_BUFFER, a, gl.DYNAMIC_DRAW); this.dirty = true;
   }
   icon(x, b) {
@@ -328,6 +356,13 @@ export class Renderer {
       disc(T.lock, T.gold); x.strokeStyle = x.fillStyle = '#fff'; x.lineWidth = 9; x.beginPath(); x.arc(0, -10, 14, Math.PI, 0); x.lineTo(14, 2); x.moveTo(-14, -10); x.lineTo(-14, 2); x.stroke(); x.beginPath(); x.roundRect(-23, -2, 46, 32, 7); x.fill();
     } else if (b.kind === 'key') {
       disc(T.gold, [1, 1, 1]); x.strokeStyle = '#2b1d00'; x.lineWidth = 9; x.beginPath(); x.arc(-14, 0, 13, 0, 7); x.moveTo(0, 0); x.lineTo(30, 0); x.lineTo(30, 13); x.moveTo(17, 0); x.lineTo(17, 11); x.stroke();
+    } else if (b.kind === 'num') {
+      const [k, m, on] = b.text.split('.'); disc(on === '1' ? T.good : [.36, .39, .45], [1, 1, 1]); x.fillStyle = '#fff'; x.font = '800 66px "Radio Canada Big",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(k, 0, 5); if (m === '1') { x.beginPath(); x.arc(0, 0, 36, 0, 7); x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 5; x.stroke(); }
+    } else if (b.kind === 'gem') {
+      const G = GEMS[+b.text % GEMS.length][1], P = [[-34, -22], [-16, -42], [16, -42], [34, -22], [0, 44]], poly = (l, c) => { x.beginPath(); l.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...p)); x.closePath(); x.fillStyle = c; x.fill(); };
+      x.beginPath(); P.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...p)); x.closePath(); x.strokeStyle = '#fff'; x.lineWidth = 16; x.stroke(); poly(P, G[1]); poly([P[0], P[1], [-14, -20]], G[0]); poly([P[1], P[2], [14, -20], [-14, -20]], G[2]); poly([[-14, -20], [14, -20], P[4]], G[0]); poly([P[2], P[3], [14, -20]], G[1]);
+    } else if (b.kind === 'gate') {
+      const c = [[.55, .3, .9], [.05, .62, .6]][+b.text % 2]; x.beginPath(); x.arc(0, 0, 58, 0, 7); x.fillStyle = css(c); x.fill(); x.beginPath(); x.arc(0, 0, 44, 0, 7); x.fillStyle = css(c.map(v => v * .32)); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 11; x.beginPath(); x.moveTo(-18, 6); x.lineTo(0, -14); x.lineTo(18, 6); x.moveTo(0, -12); x.lineTo(0, 24); x.stroke();
     } else if (b.kind === 'turn') {
       x.beginPath(); x.roundRect(-56, -56, 112, 112, 24); x.fillStyle = css(T.turn); x.fill(); x.strokeStyle = '#fff'; x.lineWidth = 13; x.beginPath(); x.moveTo(-26, 22); x.lineTo(0, -6); x.lineTo(26, 22); x.moveTo(-26, -8); x.lineTo(0, -36); x.lineTo(26, -8); x.stroke();
     } else if (b.kind === 'pad') {
@@ -364,12 +399,19 @@ export class Renderer {
       for (const i of this.live) { const S = this.slots[i], l = S.n * PV * V; this.liveBuf.set(S.u8.subarray(0, l), o); o += l; }
       gl.bindBuffer(gl.ARRAY_BUFFER, this.b.live); gl.bufferData(gl.ARRAY_BUFFER, this.liveBuf, gl.STREAM_DRAW, 0, need);
     }
-    for (let i = 0; i < this.slots.length - 1; i++) { const S = this.slots[i]; if (S.n > 1 && !this.live.has(i)) runs.push(S.base, S.n - 1); }
+    let end = -1;
+    for (let i = 0; i < this.slots.length - 1; i++) {
+      const S = this.slots[i]; if (S.n < 2 || this.live.has(i)) continue;
+      if (S.base === end) runs[runs.length - 1] += S.n; else runs.push(S.base, S.n - 1);
+      end = S.base + S.n;
+    }
     return runs;
   }
   ribbons(fixed, live, per, runs) {
-    const gl = this.gl; gl.bindVertexArray(this.va[fixed]); for (let k = 0; k < runs.length; k += 2) gl.drawElements(gl.TRIANGLES, runs[k + 1] * per, gl.UNSIGNED_INT, runs[k] * per * 4);
-    if (this.liveRows > 1) { gl.bindVertexArray(this.va[live]); gl.drawElements(gl.TRIANGLES, (this.liveRows - 1) * per, gl.UNSIGNED_INT, 0); }
+    const gl = this.gl, m = runs.length / 2; gl.bindVertexArray(this.va[fixed]);
+    if (this.multi && m > 2) { const c = new Int32Array(m), o = new Int32Array(m); for (let k = 0; k < m; k++) { c[k] = runs[k * 2 + 1] * per; o[k] = runs[k * 2] * per * 4; } this.multi.multiDrawElementsWEBGL(gl.TRIANGLES, c, 0, gl.UNSIGNED_INT, o, 0, m); }
+    else for (let k = 0; k < runs.length; k += 2) gl.drawElements(gl.TRIANGLES, runs[k + 1] * per, gl.UNSIGNED_INT, runs[k] * per * 4);
+    if (this.liveRows > 1) { gl.bindVertexArray(this.va[live]); gl.drawElements(gl.TRIANGLES, (Math.min(this.liveRows, this.maxRows) - 1) * per, gl.UNSIGNED_INT, 0); }
   }
   draw() {
     if (this.lost || !this.level || !this.T) return; const gl = this.gl, T = this.T, { cam, P } = this.cam();
@@ -378,7 +420,7 @@ export class Renderer {
     let u;
     gl.disable(gl.BLEND);
     // flèches
-    const runs = this.pack(); use(this.P.arrow); if (this.rise > .01) this.ribbons('arrow', 'live', 36, runs);
+    const runs = this.pack(); use(this.P.arrow); if (this.rise > .01) this.ribbons('arrow', 'live', this.per, runs);
     // fond, derrière tout le reste
     gl.depthMask(false); gl.bindVertexArray(this.va.bg); u = use(this.P.bg); gl.uniform3fv(u.uA, T.bgA); gl.uniform3fv(u.uB, T.bgB); gl.uniform1f(u.uAsp, this.asp);
     const sc = this.f / cam[2]; gl.uniform4f(u.uBlob, cam[0] * sc, (cam[1] - this.radius * 1.25) * sc, this.radius * .95 * sc * this.scale, T.blob * this.scale * (1 - this.burst)); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -391,7 +433,7 @@ export class Renderer {
         gl.depthMask(true); gl.colorMask(false, false, false, false); u = use(this.P.depth); gl.uniform1f(u.uBurst, 0); gl.drawArrays(gl.TRIANGLES, 0, this.nGlass); gl.colorMask(true, true, true, true); gl.depthMask(false);
         gl.bindVertexArray(this.va.spr); u = use(this.P.spr); gl.bindTexture(gl.TEXTURE_2D, this.tex);
         const flats = this.badges.filter(b => b.flat).length; if (flats) gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, flats);
-        u = use(this.P.shadow); gl.uniform4f(u.uSh, ...T.shadow, T.shadowA); this.ribbons('shade', 'liveShade', 12, runs);
+        u = use(this.P.shadow); gl.uniform4f(u.uSh, ...T.shadow, T.shadowA); this.ribbons('shade', 'liveShade', this.perS, runs);
         if (this.badges.length > flats) { gl.bindVertexArray(this.va.spr); use(this.P.spr); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.badges.length); }
       }
     }

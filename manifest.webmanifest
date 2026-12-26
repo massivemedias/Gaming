@@ -1,6 +1,6 @@
 {
   "name": "Décube", "short_name": "Décube", "lang": "fr", "start_url": "./", "scope": "./", "id": "decube",
-  "display": "standalone", "orientation": "portrait", "background_color": "#c3d1da", "theme_color": "#c3d1da",
+  "display": "standalone", "orientation": "portrait", "background_color": "#aebfcb", "theme_color": "#aebfcb",
   "description": "Vide le cube, flèche par flèche. Sans pub, jouable hors ligne.", "categories": ["games"],
   "icons": [
     { "src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

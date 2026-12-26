@@ -109,12 +109,18 @@ function castRay(g, gad, c, d) {
     if (seen.has(nc)) return null;
     seen.add(nc);
     let o = i; const G = gad.get(nc);
+    if (G?.type === 'gate') { // entre par une bouche, ressort par l'autre
+      const H = gad.get(G.to); if (seen.has(H.c)) return null; seen.add(H.c);
+      out.push({ c: nc, i, o: i, jump: 1 }, { c: H.c, i: H.dir, o: H.dir, land: 1 }); c = H.c; d = H.dir; continue;
+    }
     if (G) { if (G.type === 'turn') { if (G.dir === opp(i)) return null; o = G.dir; } else pads++; }
     out.push({ c: nc, i, o });
     c = nc; d = o;
   }
   return null;
 }
+
+const skew = r => r * (.62 + .38 * r);
 
 /* ---------- Construction à rebours ----------
    On pose d'abord les flèches qui sortiront en dernier. Chaque nouvelle flèche doit avoir une
@@ -139,6 +145,11 @@ function build(spec, seed) {
     }
   };
   putGad('turn', spec.turns || 0); putGad('pad', spec.pads || 0);
+  for (let k = 0; k < (spec.gates || 0); k++) { // paires de portails
+    const old = new Set(gad.keys()); putGad('gate', 2); const l = [...gad.values()].filter(x => !old.has(x.c));
+    if (l.length < 2) { l.forEach(x => gad.delete(x.c)); break; }
+    l[0].to = l[1].c; l[1].to = l[0].c; l[0].pair = l[1].pair = k;
+  }
 
   const occ = new Int32Array(g.N).fill(-1), park = new Uint8Array(g.N), arrows = [];
   const free = c => occ[c] < 0 && !gad.has(c);
@@ -163,7 +174,7 @@ function build(spec, seed) {
     return ray;
   };
   const place = (c, h, ray) => {
-    const len = Math.max(2, Math.round(spec.len[0] + Math.pow(R(), 1.3) * (spec.len[1] - spec.len[0])));
+    const len = Math.max(2, Math.floor(spec.len[0] + .5 + skew(R()) * (spec.len[1] - spec.len[0])));
     const inRay = new Set(ray.cells.map(s => s.c)), used = new Set([c]);
     const back = [{ c, i: h, o: h }];
     let cur = c, d = opp(h);
@@ -278,6 +289,11 @@ function decorate(L, spec, R) {
     const i = pick(l), m = plain().filter(j => j < i * .8 && j !== i); if (!m.length) break;
     const j = pick(m); arrows[i].kind = 'lock'; arrows[i].pair = k; arrows[j].key = true; arrows[j].opens = i;
   }
+  for (let k = 0; k < (spec.chain || 0); k++) {
+    const l = plain().filter(i => !special.has(i)), c = []; if (l.length < 8) break;
+    const m = 3 + ((R() * 3) | 0); for (let j = 0; j < m; j++) { const a = Math.floor(l.length * j / m), b = Math.floor(l.length * (j + 1) / m); c.push(l[a + ((R() * (b - a)) | 0)]); }
+    c.forEach((i, j) => { arrows[i].kind = 'num'; arrows[i].num = j + 1; arrows[i].chain = k; if (j) arrows[c[j - 1]].opens = i; });
+  }
   for (let k = 0; k < (spec.ice || 0); k++) {
     const l = plain().filter(i => i > n * .25 && !special.has(i)); if (!l.length) break;
     const i = pick(l); arrows[i].kind = 'ice'; arrows[i].need = Math.max(3, Math.round(i * (.35 + R() * .45)));
@@ -303,11 +319,13 @@ export class Sim {
     this.occ = new Int32Array(level.g.N).fill(-1);
     this.pads = new Set([...level.gad.values()].filter(x => x.type === 'pad').map(x => x.c));
     this.removed = 0; this.taps = 0;
-    this.st = level.arrows.map(a => ({ off: 0, gone: false, locked: a.kind === 'lock', ice: a.kind === 'ice' ? a.need : 0, fuse: a.kind === 'bomb' ? a.fuse : 0 }));
-    if (saved) { this.st = saved.st.map(s => ({ ...s })); this.removed = saved.removed; this.taps = saved.taps; }
+    this.st = this.init();
+    if (saved?.st.length === this.n) { saved.st.forEach((x, i) => { const s = this.st[i]; if (x === 0) s.gone = true; else if (x !== 1) [s.off, s.locked, s.ice, s.fuse] = [x[0], !!x[1], x[2], x[3]]; }); this.removed = saved.removed; this.taps = saved.taps; }
     this.st.forEach((s, i) => { if (!s.gone) for (const c of this.cellsOf(i)) this.occ[c] = i; });
   }
-  save() { return { st: this.st, removed: this.removed, taps: this.taps }; }
+  // Sauvegarde compacte : 0 partie, 1 intacte, sinon [décalage, verrou, glace, mèche]
+  save() { const z = this.init(); return { st: this.st.map((s, i) => s.gone ? 0 : s.off === 0 && s.locked === z[i].locked && s.ice === z[i].ice && s.fuse === z[i].fuse ? 1 : [s.off, +s.locked, s.ice, s.fuse]), removed: this.removed, taps: this.taps }; }
+  init() { return this.L.arrows.map(a => ({ off: 0, gone: false, locked: a.kind === 'lock' || (a.kind === 'num' && a.num > 1), ice: a.kind === 'ice' ? a.need : 0, fuse: a.kind === 'bomb' ? a.fuse : 0 })); }
   seq(i, rev) {
     const a = this.L.arrows[i];
     if (!rev) return a._f || (a._f = [...a.body, ...a.ray]);
@@ -347,7 +365,7 @@ export class Sim {
     this.st[i].gone = true; this.removed++;
     for (let j = 0; j < this.n; j++) { const s = this.st[j]; if (!s.gone && s.ice > 0 && --s.ice === 0) ev.thawed.push(j); }
     const a = this.L.arrows[i];
-    if (a.key) { this.st[a.opens].locked = false; ev.unlocked = a.opens; }
+    if (a.opens !== undefined) { this.st[a.opens].locked = false; ev.unlocked = a.opens; }
     if (counts) ev.boom = this.tick();
     return ev;
   }
@@ -359,82 +377,63 @@ export class Sim {
   get left() { return this.n - this.removed; }
 }
 
-// Taux moyen de flèches libres pendant une partie : plus il est bas, plus c'est dur
-export function openness(level) {
-  const s = new Sim(level); let sum = 0, k = 0;
+// Effort : à chaque coup, combien il est difficile de repérer une flèche libre parmi celles qui restent
+export function measure(level) {
+  const s = new Sim(level); let sum = 0, bits = 0, k = 0;
   while (s.left) {
-    const f = s.free(); if (!f.length) return { ok: false, open: 1 };
-    sum += f.length / s.left; k++;
+    const f = s.free(); if (!f.length) return { ok: false, open: 1, bits: 0 };
+    sum += f.length / s.left; bits += Math.log2(s.left / f.length); k++;
     const i = f[(k * 7) % f.length], r = s.test(i);
     if (r.kind === 'park') s.park(i, r.steps); else s.remove(i, false);
   }
-  return { ok: true, open: sum / k };
+  return { ok: true, open: sum / k, bits };
 }
 
+// Construit un niveau à partir d'une graine déjà choisie : aucun essai, donc rapide sur téléphone
+export function make(spec, sd) {
+  const L = build(spec, sd); decorate(L, spec, rng(hash(sd, 'd'))); paint(L, 5); gems(L, spec, rng(hash(sd, 'g')));
+  L.spec = spec; L.sd = sd; return L;
+}
+function gems(L, spec, R) { // cristaux à ramasser
+  const l = L.arrows.map((a, i) => i).filter(i => !L.arrows[i].kind && !L.arrows[i].key); let k = Math.min(l.length, 2 + (spec.tier || 0));
+  while (k-- > 0) L.arrows[l.splice((R() * l.length) | 0, 1)[0]].gem = true;
+}
 export function generate(spec, seed) {
-  let best = null;
-  for (let k = 0; k < spec.picks; k++) {
-    const sd = hash(seed, k), L = build(spec, sd);
-    const o = openness(L);
+  let best = null, bs = 1e9;
+  for (let k = 0; k < (spec.picks || 3); k++) {
+    const sd = hash(seed, k), L = build(spec, sd), o = measure(L);
     if (!o.ok || L.arrows.length < 3) continue;
-    const score = o.open + (1 - L.fill) * (spec.cover > .8 ? .8 : 0);
-    if (!best || score < best.score) best = { ...L, score, open: o.open, sd };
+    const score = o.open + (1 - L.fill) * .8; if (score < bs) { bs = score; best = sd; }
   }
-  if (!best) return generate({ ...spec, picks: spec.picks + 2 }, hash(seed, 'x'));
-  decorate(best, spec, rng(hash(best.sd, 'd')));
-  paint(best, 5);
-  best.spec = spec; best.seed = seed;
-  return best;
+  return best === null ? generate(spec, hash(seed, 'x')) : make(spec, best);
 }
 
 /* ---------- Progression ---------- */
 export const TIERS = ['Facile', 'Moyen', 'Difficile', 'Extrême', 'Cauchemar'];
-export const UNLOCK = { wrap: 1, two: 2, shape: 3, gold: 4, ice: 6, turns: 8, pads: 11, locks: 13, bombs: 16 };
+// Niveau où chaque mécanique apparaît
+export const UNLOCK = { wrap: 1, shape: 4, two: 8, gold: 14, ice: 22, turns: 32, pads: 44, locks: 58, bombs: 74, chain: 92, gates: 112 };
 
-const STYLES = [
+export const STYLES = [
   { len: [2, 5], straight: 1.6 }, { len: [3, 7], straight: .9 }, { len: [4, 11], straight: .5 },
-  { len: [2, 9], straight: 2.4 }, { len: [5, 14], straight: 1.2 }, { len: [2, 4], straight: .4 },
+  { len: [2, 9], straight: 2.4 }, { len: [5, 14], straight: 1.2 }, { len: [2, 6], straight: .4 },
 ];
-const OTHER = Object.keys(SHAPES).filter(s => s !== 'cube');
+export const OTHER = Object.keys(SHAPES).filter(s => s !== 'cube');
+const POOL = ['two', 'gold', 'ice', 'turns', 'pads', 'locks', 'bombs', 'chain', 'gates'];
 
-function mechanics(R, tier, has, spec) {
-  // Deux ou trois mécaniques à la fois, jamais toutes
-  const pool = ['two', 'gold', 'ice', 'turns', 'pads', 'locks', 'bombs'].filter(has);
-  const count = Math.min(pool.length, tier === 0 ? (R() < .6 ? 1 : 0) : 1 + ((R() * (tier >= 3 ? 3 : 2)) | 0) + (tier >= 4 ? 1 : 0));
-  const amount = { two: 3 + tier * 2, gold: 2 + tier, ice: 2 + tier, turns: 3 + tier, pads: 2 + tier, locks: 1 + (tier >> 1), bombs: 1 + (tier >= 3 ? 1 : 0) };
-  for (let k = 0; k < count; k++) { const m = pool.splice((R() * pool.length) | 0, 1)[0]; spec[m] = amount[m]; }
+export function mechanics(R, count, size, has, spec) {
+  const pool = POOL.filter(has), z = size / 7; // les quantités suivent la taille du cube
+  const amount = { two: 4 * z, gold: 2 + z, ice: 2 * z + 1, turns: 3 * z, pads: 3 * z, locks: 1 + z * .6, bombs: z > 1.4 ? 2 : 1, chain: z > 1.5 ? 2 : 1, gates: z > 1.3 ? 2 : 1 };
+  for (let k = 0; k < count && pool.length; k++) { const m = pool.splice((R() * pool.length) | 0, 1)[0]; spec[m] = Math.max(1, Math.round(amount[m])); }
 }
+export const tierOf = lv => lv < 5 ? 0 : lv % 25 === 0 ? 4 : lv % 10 === 0 ? 3 : lv % 5 === 0 || (lv > 100 && lv % 10 === 7) ? 2 : 1;
 
-export function campaignSpec(lv) {
-  const R = rng(hash('campagne', lv));
-  const tier = lv % 25 === 0 ? 4 : lv % 10 === 0 ? 3 : lv % 5 === 0 ? 2 : lv > 30 && lv % 3 === 0 ? 2 : 1;
-  let n = lv === 1 ? 5 : 5.6 + Math.min(3, Math.log2(1 + lv / 10)) + [0, 0, .7, 1.3, 2][tier] + (R() - .5) * 1.2;
-  n = Math.max(5, Math.min(10, Math.round(n)));
-  const spec = {
-    tier, n, shape: 'cube', cover: .97, ...(lv === 1 ? { len: [2, 7], straight: 1 } : STYLES[(R() * STYLES.length) | 0]),
-    deep: .8, tangle: .55 + tier * .2 + Math.min(.4, lv / 300), picks: [4, 8, 12, 14, 14][tier], wrap: true,
-  };
-  if (lv >= UNLOCK.shape && R() < .55) spec.shape = OTHER[(R() * OTHER.length) | 0];
-  const intro = Object.keys(UNLOCK).find(k => UNLOCK[k] === lv);
-  if (intro && lv > 1) { // niveau de découverte
-    if (intro === 'shape') spec.shape = 'equerre';
-    else { spec.shape = 'cube'; spec[intro] = { two: 5, gold: 4, ice: 3, turns: 5, pads: 4, locks: 2, bombs: 1 }[intro]; }
-    spec.intro = intro;
-  } else mechanics(R, tier, m => lv > UNLOCK[m], spec);
-  return fit(spec);
-}
 export function freeSpec(tier, seed) {
-  const R = rng(hash('libre', tier, seed));
-  const spec = {
-    tier, n: [4, 6, 7, 8, 10][tier], shape: R() < .45 ? 'cube' : OTHER[(R() * OTHER.length) | 0], cover: tier ? .97 : .85,
-    ...STYLES[(R() * STYLES.length) | 0], deep: .8, tangle: [.2, .5, .75, 1, 1.2][tier], picks: [2, 6, 12, 14, 14][tier], wrap: tier > 0,
-  };
-  mechanics(R, tier, m => tier > 0 || m === 'two', spec);
+  const R = rng(hash('libre', tier, seed)), n = [5, 7, 9, 11, 14][tier];
+  const spec = { tier, n, shape: R() < .45 ? 'cube' : OTHER[(R() * OTHER.length) | 0], cover: .97, ...STYLES[(R() * STYLES.length) | 0], deep: .8, tangle: [.4, .6, .8, 1, 1.2][tier], picks: [4, 6, 6, 5, 3][tier], wrap: true };
+  mechanics(R, [0, 1, 2, 3, 4][tier], n, () => true, spec);
   return fit(spec);
 }
-function fit(s) { // les formes composées ont besoin d'au moins 6 cases pour rester lisibles
+export function fit(s) { // les formes composées ont besoin d'au moins 6 cases pour rester lisibles
   if (['croix', 'te', 'marche', 'socle', 'arche', 'jumeaux'].includes(s.shape)) s.n = Math.max(6, s.n);
-  if (s.shape === 'dalle' || s.shape === 'tour') s.n = Math.max(4, s.n);
   return s;
 }
-export const campaignLevel = lv => generate(campaignSpec(lv), hash('niveau', lv));

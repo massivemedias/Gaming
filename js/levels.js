@@ -1,26 +1,35 @@
 // Identifiants de niveau : "c:12" campagne, "f:3:81273" partie libre, "j:2026-12-25" défi du jour
-import { campaignLevel, freeSpec, generate, hash } from './gen.js';
+import { make, generate, freeSpec, mechanics, fit, tierOf, STYLES, OTHER, rng, hash } from './gen.js';
+import TABLE from './niveaux.js';
 
 export const dayTier = d => [4, 1, 2, 2, 3, 2, 3][new Date(d + 'T12:00').getDay()];
+export const lvTier = lv => TABLE[lv - 1]?.tier ?? tierOf(lv);
+function campaign(lv) {
+  const e = TABLE[lv - 1];
+  if (e) { const { st, sd, ...s } = e, l1 = { cover: .97, deep: .8, wrap: true }; return make({ ...s, ...STYLES[st], ...l1 }, sd); }
+  // Après 200 : toujours neuf, au niveau de difficulté le plus haut
+  const R = rng(hash('suite', lv)), tier = tierOf(lv), n = [12, 12, 13, 15, 16][tier];
+  const s = fit({ tier, n, shape: R() < .4 ? 'cube' : OTHER[(R() * OTHER.length) | 0], cover: .97, ...STYLES[(R() * STYLES.length) | 0], deep: .8, tangle: 1.2, wrap: true, picks: 3 });
+  mechanics(R, 3 + (tier > 2), n, () => true, s); return generate(s, hash('suite', lv, 1));
+}
 export function build(id) {
   const [k, a, b] = id.split(':');
-  if (k === 'c') return campaignLevel(+a);
+  if (k === 'c') return campaign(+a);
   if (k === 'f') return generate(freeSpec(+a, b), hash('libre', a, b));
-  const t = dayTier(a); return generate(freeSpec(t, 'jour' + a), hash('jour', a));
+  return generate(freeSpec(dayTier(a), 'jour' + a), hash('jour', a));
 }
 
-let w, waiting = new Map(), cache = new Map();
-try {
+let w = null; const waiting = new Map(), cache = new Map(), jobs = new Map();
+if (typeof Worker !== 'undefined' && typeof document !== 'undefined') try {
   w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-  w.onmessage = e => { cache.set(e.data.id, e.data.level); waiting.get(e.data.id)?.(e.data.level); waiting.delete(e.data.id); };
+  w.onmessage = e => { waiting.get(e.data.id)?.(e.data.level); waiting.delete(e.data.id); };
   w.onerror = () => { w = null; for (const [id, f] of waiting) f(build(id)); waiting.clear(); };
 } catch { w = null; }
 
-const jobs = new Map();
 export function load(id) {
   if (cache.has(id)) return Promise.resolve(cache.get(id));
   if (jobs.has(id)) return jobs.get(id);
   const p = w ? new Promise(r => { waiting.set(id, r); w.postMessage({ id }); }) : Promise.resolve().then(() => build(id));
-  jobs.set(id, p); p.then(L => { cache.set(id, L); jobs.delete(id); if (cache.size > 4) cache.delete(cache.keys().next().value); });
+  jobs.set(id, p); p.then(L => { cache.set(id, L); jobs.delete(id); if (cache.size > 3) cache.delete(cache.keys().next().value); });
   return p;
 }
