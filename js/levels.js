@@ -1,6 +1,7 @@
-// Identifiants de niveau : "c:12" campagne, "f:3:81273" partie libre, "j:2026-12-25" défi du jour
+// Identifiants de niveau : "c:12" campagne, "f:3:81273" partie libre, "j:2026-12-25" défi du jour, "o:7" Orbite
 import { make, generate, freeSpec, mechanics, fit, tierOf, STYLES, OTHER, rng, hash } from './gen.js';
 import TABLE from './niveaux.js';
+import { orbit } from './orbite.js';
 
 export const dayTier = d => [4, 1, 2, 2, 3, 2, 3][new Date(d + 'T12:00').getDay()];
 export const lvTier = lv => TABLE[lv - 1]?.tier ?? tierOf(lv);
@@ -15,6 +16,7 @@ function campaign(lv) {
 export function build(id) {
   const [k, a, b] = id.split(':');
   if (k === 'c') return campaign(+a);
+  if (k === 'o') return orbit(+a);
   if (k === 'f') return generate(freeSpec(+a, b), hash('libre', a, b));
   return generate(freeSpec(dayTier(a), 'jour' + a), hash('jour', a));
 }

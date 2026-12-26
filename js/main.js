@@ -4,6 +4,7 @@ import { Renderer, GEMS, SKINS, qrot, qmul, qnorm, qaxis } from './render.js';
 import { play, buzz, wakeAudio, setSound, setHaptics, canVibrate } from './audio.js';
 import { THEMES } from './themes.js';
 import * as E from './eco.js';
+import { CAP, add, advise } from './orbite.js';
 import * as C from './compte.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -44,7 +45,7 @@ function frame(now) {
   if (R.dirty) { R.draw(); busy = true; }
   if (busy) raf = requestAnimationFrame(frame); else prev = 0;
 }
-addEventListener('resize', () => { R.resize(); if (screen === 'home' && G) frameHome(); wake(); });
+addEventListener('resize', () => { R.resize(); if (G?.orb && screen === 'game') { ringSpots(); V.forEach((v, k) => { [v.x, v.y] = spot(k); }); orbTick(); } if (screen === 'home' && G) frameHome(); wake(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { cancelAnimationFrame(raf); raf = 0; persist(); if (C.account() && S.t > C.synced()) C.push(S, true).catch(() => {}); }
   else { R.dirty = true; lastTick = performance.now(); lastInput = lastTick; if (screen === 'home') refresh(); wake(); }
@@ -57,19 +58,23 @@ const slotOf = id => id[0];
 const MODES = { classique: 'Classique', chrono: 'Chrono', parfait: 'Sans faute', zen: 'Zen' };
 
 async function open(id, mode = 'classique', again = false) {
-  const L = await load(id), old = !again && S.runs[slotOf(id)], keep = old && old.id === id && old.mode === mode ? old : null;
+  R.setOrbital(id[0] === 'o'); const L = await load(id), old = !again && S.runs[slotOf(id)], keep = old && old.id === id && old.mode === mode ? old : null;
   const lv = id[0] === 'c' ? +id.slice(2) : 0;
   G = {
-    id, mode, L, lv, sim: new Sim(L, keep?.sim), max: mode === 'parfait' ? 1 : mode === 'zen' || S.set.zen || lv === 1 ? Infinity : 3,
+    id, mode, L, lv, sim: new Sim(L, keep?.sim), max: mode === 'parfait' ? 1 : id[0] === 'o' || mode === 'zen' || S.set.zen || lv === 1 ? Infinity : 3,
     miss: keep?.miss || 0, lost: keep?.lost || 0, conts: keep?.conts || 0, over: false, armed: false,
     time: mode === 'chrono' ? keep?.time ?? Math.round(20 + L.arrows.length * [2.6, 2.4, 2.2, 2, 1.9][L.spec.tier]) : 0,
   };
+  if (id[0] === 'o') { // couleurs vues par l'anneau ; -1 = flèche libre
+    const cut = new Set(keep?.orb?.cut || []); G.orb = { tray: [...(keep?.orb?.tray || [])], cut, col: L.arrows.map((a, i) => cut.has(i) ? -1 : a.oc), combo: 0, since: 9, best: keep?.orb?.best || 0, sum: keep?.orb?.sum || 0 };
+    L.arrows.forEach((a, i) => { a.color = G.orb.col[i] < 0 ? 6 : a.oc; });
+  }
   G.gems = L.arrows.filter(a => a.gem).length;
   G.poses = G.sim.st.map(s => ({ off: s.off, slide: 0, rev: false, lift: 0, flash: 0, gone: s.gone, thin: 1 }));
   R.states = G.sim.st; R.setLevel(L, G.poses); badges(); R.zoom = 1; R.pan = [0, 0]; R.scale = 1; R.rise = 1;
   return keep;
 }
-const persist = () => { if (!G || G.over || !G.sim.taps) return; S.runs[slotOf(G.id)] = { id: G.id, mode: G.mode, sim: G.sim.save(), miss: G.miss, lost: G.lost, conts: G.conts, time: G.time }; S.t = Date.now(); store(); };
+const persist = () => { if (!G || G.over || !G.sim.taps) return; S.runs[slotOf(G.id)] = { id: G.id, mode: G.mode, sim: G.sim.save(), miss: G.miss, lost: G.lost, conts: G.conts, time: G.time, ...(G.orb && { orb: { tray: G.orb.tray, cut: [...G.orb.cut], best: G.orb.best, sum: G.orb.sum } }) }; S.t = Date.now(); store(); };
 const starsLeft = () => G.max === Infinity ? Infinity : G.max - G.lost;
 const gemsLeft = () => G.L.arrows.filter((a, i) => a.gem && !G.sim.st[i].gone).length;
 
@@ -82,6 +87,7 @@ function badges() {
     else if (s.locked) out.push({ ...c, t, kind: 'lock', text: '', size: .42 });
     else if (a.kind === 'bomb') out.push({ ...c, t, kind: 'bomb', text: String(Math.max(0, s.fuse)), size: .45 });
     else if (a.kind === 'num') out.push({ ...c, t, kind: 'num', text: `${a.num}.${a.chain}.${s.locked ? 0 : 1}`, size: .42 });
+    else if (G.orb?.cut.has(i)) out.push({ ...c, t, kind: 'free', text: '', size: .36 });
     else if (a.gem) out.push({ ...c, t, kind: 'gem', text: String(S.col.set), size: .36 });
     else if (a.key) out.push({ ...c, t, kind: 'key', text: '', size: .42 });
   });
@@ -90,8 +96,8 @@ function badges() {
 
 const TCLS = ['', '', 't2', 't3', 't4'];
 function hud() {
-  $('#gName').textContent = G.lv ? 'Niveau ' + G.lv : G.id[0] === 'j' ? 'Défi du jour' : MODES[G.mode];
-  const t = $('#gTier'); t.textContent = TIERS[G.L.spec.tier]; t.className = TCLS[G.L.spec.tier];
+  $('#gName').textContent = G.lv ? 'Niveau ' + G.lv : G.id[0] === 'j' ? 'Défi du jour' : G.orb ? 'Orbite ' + G.id.slice(2) : MODES[G.mode];
+  $('#ring').hidden = !G.orb; const t = $('#gTier'); t.textContent = TIERS[G.L.spec.tier]; t.className = TCLS[G.L.spec.tier];
   const h = $('#lives'), n = starsLeft();
   h.innerHTML = G.max === Infinity ? '' : Array.from({ length: Math.max(G.max, n) }, (_, i) => svg('star', i < n ? '' : 'off')).join('');
   h.setAttribute('aria-label', G.max === Infinity ? 'Erreurs illimitées' : plur(n, 'étoile restante', 'étoiles restantes'));
@@ -156,6 +162,7 @@ function go(i, r, counts) {
   R.preview(null); gem(i); const ev = G.sim.remove(i, counts); fly(i, r); play('go', combo); buzz(8);
   for (const j of ev.thawed) freed(j, R.T.ice); if (ev.unlocked >= 0) freed(ev.unlocked, R.T.gold);
   badges(); hud();
+  if (G.orb && collect(i)) { persist(); return lose('full'); }
   if (!G.sim.left) return win(); if (ev.boom >= 0) return explode(ev.boom); persist();
 }
 function freed(j, col) { const c = G.sim.cellsOf(j); for (const x of c) R.spark(cellPos(x), DIRS[G.L.g.cells[x].d], col, 4, 2.5, .8, .13); flash(j, col, 500); R.pose(j); play('free'); }
@@ -167,7 +174,7 @@ function erase(i) {
   tip(''); badges(); hud(); if (!G.sim.left) win(); else persist();
 }
 function wand() {
-  if (!S.wand) return shop('wand'); S.wand--; hud(); const g = G; let n = 0;
+  if (!S.wand) return shop('wand'); if (G.orb) { if (!G.orb.tray.length) return tip('L\'anneau est déjà vide', 1500); S.wand--; hud(); save(); return relieve(3); } S.wand--; hud(); const g = G; let n = 0;
   const one = () => { if (g !== G || G.over || !G.sim.left || n++ >= 5) return; const f = G.sim.free().filter(i => G.sim.test(i).kind === 'exit'); if (!f.length) return; combo++; const i = f[(Math.random() * f.length) | 0]; go(i, G.sim.test(i), false); setTimeout(one, 130); };
   one();
 }
@@ -176,7 +183,7 @@ function hint() {
   // Une bombe pressée passe en premier
   let bomb = -1; G.L.arrows.forEach((a, j) => { const s = G.sim.st[j]; if (a.kind === 'bomb' && !s.gone && (bomb < 0 || s.fuse < G.sim.st[bomb].fuse)) bomb = j; });
   if (bomb >= 0) { const want = new Set([bomb]); for (const j of want) { if (G.sim.st[j].gone) continue; const r = G.sim.probe(j); if (r.kind === 'blocked') want.add(r.by); } const l = list.filter(j => want.has(j)); if (l.length) list = l; }
-  let best = list[0], bs = -1e9; for (const i of list) { const c = G.sim.cellsOf(i), h = c[c.length - 1], f = R.facing(cellPos(h), DIRS[G.L.g.cells[h].d]); if (f > bs) { bs = f; best = i; } }
+  let best = list[0], bs = -1e9; if (G.orb) best = advise(G.sim, G.orb.col, G.orb.tray); else for (const i of list) { const c = G.sim.cellsOf(i), h = c[c.length - 1], f = R.facing(cellPos(h), DIRS[G.L.g.cells[h].d]); if (f > bs) { bs = f; best = i; } }
   S.hint--; hud(); save(); play('hint');
   const c = G.sim.cellsOf(best), r = G.sim.test(best), g = G, p = G.poses[best]; face(DIRS[G.L.g.cells[r.rev ? c[0] : c[c.length - 1]].d]);
   R.preview({ i: best, steps: r.steps, rev: r.rev, ok: true });
@@ -188,6 +195,48 @@ function face(n) { // tourne doucement le cube pour amener cette face devant
   vel.x = vel.y = 0; R.goal = qnorm(qmul(qaxis(ax[0] / l, ax[1] / l, ax[2] / l, Math.acos(Math.max(-1, Math.min(1, d)))), R.goal)); R.rate = 8; wake();
 }
 
+/* ---------- Orbite : l'anneau ---------- */
+let V = [], slots = [], trayT = 0; // V : jetons à l'écran, dans l'ordre de l'anneau
+const Q0 = qaxis(1, 0, 0, -.42);
+function ringSpots() { slots = $$('#ring i').map(e => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2, b.width]; }); }
+function ringReset() { V = G?.orb ? G.orb.tray.map(c => ({ c, t: 1, x: 0, y: 0, in: 1 })) : []; R.toks = []; if (!G?.orb) return; ringSpots(); V.forEach((v, k) => { [v.x, v.y] = spot(k); }); ringMood(); orbTick(); }
+const spot = k => { const n = Math.max(CAP, V.length), a = slots[0], b = slots[CAP - 1]; if (n === CAP) return slots[k]; const u = k / (n - 1); return [a[0] + (b[0] - a[0]) * u, a[1] + (slots[3][1] - a[1]) * Math.sin(u * Math.PI), a[2]]; };
+function ringMood() { const n = G.orb.tray.length; $('#ring').className = n >= CAP - 1 ? 'hot' : n >= CAP - 2 ? 'warm' : ''; }
+function orbTick() { // avance tous les jetons ; tourne tant que quelque chose bouge
+  if (trayT) return; const g = G; trayT = 1;
+  const go = () => tween(1e6, (k, t) => {
+    const dt = Math.min(.05, t - (go.t || 0)); go.t = t; if (g !== G || !G.orb) { go.t = 0; trayT = 0; R.toks = []; tweens.forEach(x => x.orb && tweens.delete(x)); return; }
+    let move = false; V.forEach((v, k) => {
+      const p = spot(k); if (v.in < 1) { v.in = Math.min(1, v.in + dt / .42); const e = ease.out(v.in), u = 1 - e; v.x = u * u * v.from[0] + 2 * u * e * v.via[0] + e * e * p[0]; v.y = u * u * v.from[1] + 2 * u * e * v.via[1] + e * e * p[1]; move = true; if (v.in === 1) { v.pop = 1; if (!v.boom) play('slot', k); if (v.boom) fuse(v.boom); } }
+      else if (v.die) { v.die.t = Math.min(1, v.die.t + dt / .2); const e = v.die.t * v.die.t; v.x += (v.die.x - v.x) * Math.min(1, dt * 22); v.y += (v.die.y - 14 * e - v.y) * Math.min(1, dt * 22); move = true; }
+      else { const f = 1 - Math.exp(-dt * 16), dx = p[0] - v.x, dy = p[1] - v.y; v.x += dx * f; v.y += dy * f; if (Math.abs(dx) + Math.abs(dy) > .2) move = true; }
+      if (v.pop > 0) { v.pop = Math.max(0, v.pop - dt * 4.5); move = true; }
+    });
+    const w = slots[0][2]; R.toks = V.map(v => ({ c: v.c, x: v.x, y: v.y, s: w * .88 * (v.in < 1 ? .55 + .45 * v.in : 1) * (1 + .25 * Math.sin((v.pop || 0) * Math.PI)) * (v.die ? 1 - .5 * v.die.t : 1), q: v.in < 1 ? qmul(qaxis(0, 1, 0, (1 - v.in) * 7), Q0) : Q0 })); R.dirty = true;
+    if (V.some(v => v.die?.t === 1)) V = V.filter(v => !(v.die?.t === 1));
+    if (!move) { go.t = 0; trayT = 0; tweens.forEach(x => { if (x.orb) tweens.delete(x); }); }
+  }); go().orb = true;
+}
+function fuse(set) { // trois jetons se rejoignent et éclatent
+  const l = V.filter(v => set.ids.includes(v)); if (l.length < 3) return; const x = l.reduce((a, v) => a + v.x, 0) / 3, y = l[1].y; l.forEach(v => { v.die = { t: 0, x, y }; v.boom = null; });
+  play('fuse', set.combo); buzz(set.combo > 1 ? [15, 30, 25] : 18); const p = R.unproject(x, y - 10, .9), up = qrot([-R.q[0], -R.q[1], -R.q[2], R.q[3]], [0, 1, .2]); setTimeout(() => { R.spark(p, up, R.T.arrows[l[0].c], 26, R.radius * .9, R.radius * .32, R.radius * .035); R.spark(p, up, [1, 1, 1], 8, R.radius, R.radius * .3, R.radius * .025); wake(); }, 130);
+  if (set.combo > 1) { const e = document.createElement('b'); e.className = 'combo'; e.textContent = 'x' + set.combo; e.style.left = x + 'px'; e.style.top = y - 34 + 'px'; $('#ui').append(e); setTimeout(() => e.remove(), 900); }
+}
+function collect(i) { // une flèche vient de sortir ; renvoie vrai si l'anneau déborde
+  const O = G.orb, c = O.col[i]; O.since++; if (c < 0) return false;
+  const cells = G.L.arrows[i].body, s = R.project(cellPos(cells[cells.length - 1].c)), a = [Math.max(30, Math.min(R.w - 30, s[0])), s[1]], same = V.filter(v => v.c === c && !v.die && !v.boomed), at = same.length ? V.indexOf(same[same.length - 1]) + 1 : V.length;
+  const v = { c, in: 0, from: a, via: [a[0] + (a[0] < R.w / 2 ? -90 : 90), a[1] - 60], x: a[0], y: a[1] }; V.splice(at, 0, v);
+  if (add(O.tray, c)) { O.combo = O.since <= 3 ? O.combo + 1 : 1; O.since = 0; O.best = Math.max(O.best, O.combo); O.sum += O.combo; const ids = [...same.slice(-2), v]; ids.forEach(x => { x.boomed = true; }); v.boom = { ids, combo: O.combo }; }
+  ringMood(); orbTick(); return O.tray.length >= CAP && G.sim.left > 0;
+}
+function relieve(n) { // libère des places ; autant de flèches deviennent libres pour que chaque couleur tombe juste
+  const O = G.orb, cnt = {}; for (const c of O.tray) cnt[c] = (cnt[c] || 0) + 1; const out = [];
+  while (n-- > 0 && O.tray.length) { const c = O.tray.reduce((a, b) => cnt[b] < cnt[a] ? b : a); O.tray.splice(O.tray.indexOf(c), 1); out.push(c); if (!--cnt[c]) delete cnt[c]; }
+  for (const c of out) { const v = V.find(x => x.c === c && !x.die && !x.boomed); if (v) { v.in = 1; v.die = { t: 0, x: v.x, y: v.y - 60 }; } }
+  for (const c of new Set(out)) { const rest = G.sim.st.map((s, i) => i).filter(i => !G.sim.st[i].gone && O.col[i] === c); let k = (rest.length + (O.tray.filter(x => x === c).length)) % 3; while (k-- > 0 && rest.length) { const i = rest.pop(); O.col[i] = -1; O.cut.add(i); G.L.arrows[i].color = 6; R.key[i] = ''; R.pose(i); } }
+  play('free'); badges(); ringMood(); orbTick(); persist();
+}
+
 /* ---------- Fins de partie ---------- */
 function explode(i) { const c = G.sim.cellsOf(i); for (const x of c) R.spark(cellPos(x), DIRS[G.L.g.cells[x].d], R.T.bad, 16, 7, 2.5, .24); play('boom'); buzz([60, 40, 120]); const g = G; tween(420, k => { if (g !== G) return; R.pan = [Math.sin(k * 40) * .25 * (1 - k), Math.cos(k * 34) * .2 * (1 - k)]; R.dirty = true; }, () => { R.pan = [0, 0]; }); lose('boom'); }
 const PRICE = [0, 150, 300, 500];
@@ -196,14 +245,14 @@ function lose(why) {
   setTimeout(() => {
     if (g !== G) return;
     const strict = G.mode === 'parfait', price = PRICE[Math.min(G.conts, 3)], stake = G.lv > 0 && !S.set.zen, drop = S.serie.n - E.serieBase(S.serie.n);
-    const t = { stars: ["Tu n'as plus d'étoiles", `Il reste ${plur(G.sim.left, 'flèche')}.`], boom: ['Boum', 'La mèche est arrivée au bout.'], time: ['Temps écoulé', `Il reste ${plur(G.sim.left, 'flèche')}.`] }[why], plus = { stars: '+2 étoiles', boom: 'Rallonger la mèche', time: '+45 secondes' }[why];
+    const t = { stars: ["Tu n'as plus d'étoiles", `Il reste ${plur(G.sim.left, 'flèche')}.`], boom: ['Boum', 'La mèche est arrivée au bout.'], time: ['Temps écoulé', `Il reste ${plur(G.sim.left, 'flèche')}.`], full: ['L\'anneau est plein', `Il reste ${plur(G.sim.left, 'flèche')}.`] }[why], plus = { stars: '+2 étoiles', boom: 'Rallonger la mèche', time: '+45 secondes', full: 'Libérer 3 places' }[why];
     const risk = stake ? `<div class="risk"><span>${svg('heart')}-1 cœur</span>${drop ? `<span>${svg('flame')}Série : ${S.serie.n} à ${S.serie.n - drop}</span>` : ''}</div>` : '';
     sheet(`<div class="mid"><h2>${t[0]}</h2><p>${strict ? 'En mode sans faute, la première erreur termine la partie.' : t[1]}</p>
       ${strict ? '' : `<button class="cta" id="cont"><span>Continuer</span><small>${plus}, ${price ? price + ' pièces' : 'offert'}</small></button>${price ? `<p>Tu as ${S.coins} pièces.</p>` : ''}`}
       ${risk ? `<p class="or">Si tu abandonnes</p>${risk}` : ''}<div class="two"><button class="sub" id="again">Recommencer</button><button class="sub" id="toHome">Accueil</button></div></div>`, { lock: true });
     on('#cont', e => {
       if (S.coins < price) { play('deny'); return void (e.querySelector('small').textContent = `Il manque ${price - S.coins} pièces`); }
-      S.coins -= price; G.conts++; G.over = false; if (G.max !== Infinity) G.lost = Math.max(0, G.max - 2); if (why === 'time') G.time = 45;
+      S.coins -= price; G.conts++; G.over = false; if (G.max !== Infinity) G.lost = Math.max(0, G.max - 2); if (why === 'time') G.time = 45; if (why === 'full') relieve(3);
       G.sim.st.forEach((s, j) => { if (G.L.arrows[j].kind === 'bomb' && s.fuse < 12) s.fuse = 12; }); badges(); closeSheet(); hud(); save(); persist(); play('free');
     });
     const quit = () => { delete S.runs[slotOf(G.id)]; if (stake) { E.loseHeart(S); E.serieLose(S); } save(); };
@@ -226,7 +275,7 @@ async function restart() { const { id, mode } = G; delete S.runs[slotOf(id)]; st
 
 function win() {
   const g = G, L = G.L, tier = L.spec.tier; G.over = true; R.preview(null); tip(''); delete S.runs[slotOf(G.id)];
-  const stars = Math.max(1, G.conts ? 1 : 3 - G.miss), old = G.lv && S.stars[G.lv]; let coins = E.COINS[tier], next, name, chips = [], bonus = null, present = null;
+  const orbLv = G.orb ? +G.id.slice(2) : 0, stars = Math.max(1, G.conts ? 1 : 3 - G.miss), old = G.lv && S.stars[G.lv]; let coins = E.COINS[tier], next, name, chips = [], bonus = null, present = null;
   const loot = () => { // cristaux, pass et trophées
     S.col.n += G.gems; E.passNow(S).p += E.PASSPT[tier]; S.tro += E.TROPH[tier];
     chips.push(['gem', '+' + G.gems, 'cristaux'], ['ticket', '+' + E.PASSPT[tier], 'pass'], ['cup', '+' + E.TROPH[tier], 'trophées']);
@@ -237,6 +286,9 @@ function win() {
   } else if (G.id[0] === 'j') {
     const d = G.id.slice(2); name = 'Accueil';
     if (S.day.last !== d) { S.day.streak = S.day.last === today(-1) ? S.day.streak + 1 : 1; S.day.best = Math.max(S.day.best, S.day.streak); S.day.last = d; coins += 150; bonus = { hint: 1, wand: 1 }; E.give(S, bonus); loot(); chips.push(['flame', S.day.streak, S.day.streak > 1 ? 'jours' : 'jour']); } else coins = 20;
+  } else if (orbLv) {
+    next = 'o:' + (orbLv + 1); name = 'Orbite ' + (orbLv + 1); S.orb.best = Math.max(S.orb.best, G.orb.best);
+    if (orbLv >= S.orb.lv) { S.orb.lv = orbLv + 1; coins += Math.min(200, G.orb.sum * 4); loot(); chips.push(['flame', 'x' + G.orb.best, 'enchaînés']); } else coins = 20;
   } else {
     const k = tier + G.mode; S.free.wins[k] = (S.free.wins[k] || 0) + 1; S.free.seed++; next = `f:${tier}:${S.free.seed}`; name = 'Nouveau cube';
     coins = Math.round(coins * (G.mode === 'chrono' || G.mode === 'parfait' ? .9 : G.mode === 'zen' ? .3 : .6)); if (G.mode !== 'zen') loot();
@@ -283,11 +335,12 @@ function skinSvg(id, c) {
 /* ---------- Navigation ---------- */
 function show(n) { screen = n; $$('.screen').forEach(e => e.classList.toggle('on', e.id === n)); }
 function enter() {
-  show('game'); hud(); combo = 0; lastTick = performance.now(); R.shift = -.02; vel.x = vel.y = 0; const g = G, L = G.L;
+  show('game'); hud(); combo = 0; lastTick = performance.now(); R.shift = G.orb ? .1 : -.02; vel.x = vel.y = 0; const g = G, L = G.L;
   R.aim(-1.7, .3); if (calm) R.aim(-.65, .5); else { R.aim(-.65, .5, false); R.rate = 7; }
   tween(calm ? 1 : 460, k => { if (g !== G) return; R.scale = .55 + .45 * ease.back(k); R.rise = Math.max(0, Math.min(1, (k - .15) / .5)); R.dirty = true; }, () => { R.scale = R.rise = 1; });
-  tip('');
-  if (L.spec.intro && !S.seen.includes(L.spec.intro)) setTimeout(() => g === G && screen === 'game' && intro(L.spec.intro), 650); else tutorial('start');
+  tip(''); ringReset();
+  if (G.orb && !S.seen.includes('orbite')) setTimeout(() => g === G && screen === 'game' && intro('orbite'), 650);
+  else if (L.spec.intro && !S.seen.includes(L.spec.intro)) setTimeout(() => g === G && screen === 'game' && intro(L.spec.intro), 650); else tutorial('start');
 }
 async function start(id, mode) {
   if (id[0] === 'c' && !S.set.zen && !E.hearts(S).n && S.runs.c?.id !== id) return noHearts(() => start(id, mode));
@@ -298,7 +351,7 @@ function frameHome() { // centre le cube dans l'espace libre entre le titre et l
   R.zoom = Math.max(.3, Math.min(1.2, Math.min(b.height * 1.12, R.w * .98) / 2 * R.camZ / px)); R.cam(); R.shift = (R.h / 2 - (b.top + b.height / 2)) * R.camZ / px; R.dirty = true;
 }
 async function home() {
-  closeSheet(); persist(); show('home'); tip(''); vel.x = vel.y = 0; lastInput = performance.now(); refresh(); await open('c:' + S.lv); if (screen !== 'home') return;
+  closeSheet(); persist(); V = []; R.toks = []; show('home'); tip(''); vel.x = vel.y = 0; lastInput = performance.now(); refresh(); await open('c:' + S.lv); if (screen !== 'home') return;
   frameHome(); wake(); if (ready) { arrears(); setTimeout(update, 400); }
 }
 const gemSvg = k => { const c = GEMS[k % GEMS.length][1]; return `<svg viewBox="0 0 24 24" style="stroke:none"><path d="M4 8.500l4-4.500h8l4 4.500L12 21z" fill="${c[1]}"/><path d="M4 8.500l4-4.500 1 4.500zM9 8.500h6L12 21z" fill="${c[0]}"/><path d="M8 4h8l-1 4.500H9z" fill="${c[2]}"/></svg>`; };
@@ -306,7 +359,7 @@ function refresh() {
   const h = E.hearts(S), a = C.account(), serieNext = E.SERIE.find(x => x[0] > S.serie.n)[0], col = E.COL.find((x, i) => S.col.n < x[0]) || E.COL.at(-1), pn = E.passNow(S), pz = E.PASS.find(x => pn.p < x[0]) || E.PASS.at(-1), rk = E.rank(S.tro);
   $$('[data-coins]').forEach(e => { e.textContent = S.coins; }); $('#hN').textContent = S.set.zen ? 'Libre' : h.n;
   $('#hT').textContent = S.set.zen || !h.wait ? '' : `${Math.ceil(h.wait / 60000)} min`;
-  $('#playSub').textContent = `Niveau ${S.lv}, ${TIERS[lvTier(S.lv)].toLowerCase()}`; $('#play').className = 'cta ' + TCLS[lvTier(S.lv)]; $('#play span').textContent = S.runs.c?.id === 'c:' + S.lv ? 'Reprendre' : 'Jouer'; $('#dayDot').hidden = S.day.last === today();
+  $('#playSub').textContent = `Niveau ${S.lv}, ${TIERS[lvTier(S.lv)].toLowerCase()}`; $('#play').className = 'cta ' + TCLS[lvTier(S.lv)]; $('#play span').textContent = S.runs.c?.id === 'c:' + S.lv ? 'Reprendre' : 'Jouer'; $('#dayDot').hidden = S.day.last === today(); $('#orbDot').hidden = S.seen.includes('orbite');
   const tile = (id, txt, k, dot) => { const e = $(id); e.querySelector('b').textContent = txt; e.querySelector('u').style.transform = `scaleX(${Math.min(1, k)})`; e.classList.toggle('dot', dot); };
   tile('#tSerie', S.serie.n, S.serie.n / serieNext, false); tile('#tCol', S.col.n, S.col.n / col[0], E.colReady(S) >= 0); tile('#tPass', pn.p, pn.p / pz[0], E.passReady(S) >= 0); tile('#tLigue', S.tro, rk.next ? (S.tro - rk.from) / (rk.next - rk.from) : 1, false);
   $('#gemI').innerHTML = $('#gemH').innerHTML = gemSvg(S.col.set); $('#tLigue svg').style.color = rk.col; $('#acc').hidden = !!a;
@@ -344,7 +397,7 @@ let sheetOn = false, locked = false;
 function sheet(html, o = {}) { if (!o.low && $('#sheet').classList.contains('low')) unframe(); $('#sheet').classList.toggle('low', !!o.low); document.body.classList.toggle('peek', !!o.low); locked = !!o.lock; sheetOn = true; const s = $('#sheet'); s.innerHTML = html; s.scrollTop = 0; s.classList.add('on'); $('#veil').classList.toggle('on', !o.clear); on('#x', () => { play('tap'); closeSheet(); }); wake(); }
 // Pendant le choix d'un thème, le cube se place dans la partie visible de l'écran
 function frameTop() { const top = 80, h = R.h - $('#sheet').offsetHeight - top; if (h < 90) return; R.pan = [0, 0]; R.shift = 0; R.zoom = 1; R.cam(); const px = R.radius * R.f * R.h / 2; R.zoom = Math.max(.25, Math.min(h * 1.08, R.w * .98) / 2 * R.camZ / px); R.cam(); R.shift = (R.h / 2 - (top + h / 2)) * R.camZ / px; R.dirty = true; wake(); }
-function unframe() { document.body.classList.remove('peek'); if (screen === 'home') frameHome(); else { R.shift = -.02; R.zoom = 1; R.pan = [0, 0]; } R.dirty = true; }
+function unframe() { document.body.classList.remove('peek'); if (screen === 'home') frameHome(); else { R.shift = G?.orb ? .1 : -.02; R.zoom = 1; R.pan = [0, 0]; } R.dirty = true; }
 function closeSheet() { if ($('#sheet').classList.contains('low')) unframe(); sheetOn = locked = false; $('#sheet').classList.remove('on'); $('#veil').classList.remove('on'); lastTick = performance.now(); refresh(); wake(); }
 $('#veil').onclick = () => { if (!locked) closeSheet(); };
 const on = (s, f) => $$(s).forEach(e => e.addEventListener('click', ev => f(e, ev)));
@@ -375,8 +428,8 @@ const PANELS = {
   free() {
     const F = S.free, info = { classique: 'Trois erreurs permises.', chrono: 'Un temps limité pour vider le cube.', parfait: 'La première erreur termine la partie.', zen: 'Ni erreurs ni chrono.' };
     const upd = () => { const n = F.wins[F.tier + F.mode] || 0; $('#fInfo').textContent = `${info[F.mode]} ${n ? n + (n > 1 ? ' cubes vidés' : ' cube vidé') + ' dans cette catégorie.' : 'Aucun cube vidé dans cette catégorie.'}`; load(`f:${F.tier}:${F.seed}`); };
-    sheet(`${head('Défis')}<h3>Difficulté</h3>${seg('fT', TIERS.map((n, i) => [i, n]), F.tier, 'wrap')}<h3>Règle</h3>${seg('fM', Object.entries(MODES), F.mode)}<p id="fInfo"></p><button class="cta" id="goFree">Lancer un cube</button>`);
-    onSeg('fT', v => { F.tier = +v; save(); upd(); }); onSeg('fM', v => { F.mode = v; save(); upd(); }); upd(); on('#goFree', () => start(`f:${F.tier}:${F.seed}`, F.mode));
+    sheet(`${head('Défis')}<button class="orbc" id="goOrb"><span><b>Orbite</b><small>Assemble les couleurs par trois, sept places</small></span><em>${S.runs.o ? 'Reprendre' : 'Niveau ' + S.orb.lv}</em></button><h3>Difficulté</h3>${seg('fT', TIERS.map((n, i) => [i, n]), F.tier, 'wrap')}<h3>Règle</h3>${seg('fM', Object.entries(MODES), F.mode)}<p id="fInfo"></p><button class="cta" id="goFree">Lancer un cube</button>`);
+    onSeg('fT', v => { F.tier = +v; save(); upd(); }); onSeg('fM', v => { F.mode = v; save(); upd(); }); upd(); on('#goOrb', () => { play('tap'); start(S.runs.o?.id || 'o:' + S.orb.lv); }); on('#goFree', () => start(`f:${F.tier}:${F.seed}`, F.mode));
   },
   levels(_, page = Math.floor((S.lv - 1) / 25)) {
     const a = page * 25 + 1; let h = '';
@@ -442,6 +495,7 @@ const A = 'M20 76H56V34'; const INTRO = {
   locks: ['Clé et cadenas', 'La flèche au cadenas s\'ouvre quand celle qui porte la clé est sortie.', `<path d="M34 48V36a18 18 0 0 1 36 0V48"/><rect x="24" y="46" width="56" height="42" rx="9" fill="currentColor"/>`],
   bombs: ['Bombe', 'Chaque coup raccourcit la mèche. Sors-la avant zéro. Garde le doigt dessus pour voir ce qui la bloque.', `<circle cx="48" cy="58" r="32" fill="currentColor"/><path stroke="#f6a400" d="M70 34L84 20"/>`],
   chain: ['Flèches numérotées', 'Sors-les dans l\'ordre : 1, puis 2, puis 3. Le numéro vert est le prochain.', `<circle cx="30" cy="52" r="24" fill="#1fa37a" stroke="none"/><circle cx="76" cy="52" r="24" fill="#5c6373" stroke="none"/><g fill="#fff" stroke="none" font-size="30" font-weight="700" text-anchor="middle"><text x="30" y="63">1</text><text x="76" y="63">2</text></g>`],
+  orbite: ['Orbite', 'Chaque flèche sortie prend une place en bas. Trois de la même couleur fusionnent. Si les sept places sont prises, c\'est perdu.', `<g stroke="none"><rect x="4" y="40" width="28" height="34" rx="9" fill="currentColor" opacity=".14"/><rect x="38" y="46" width="28" height="34" rx="9" fill="currentColor" opacity=".14"/><rect x="72" y="40" width="28" height="34" rx="9" fill="currentColor" opacity=".14"/></g><g stroke="#ee8231" stroke-width="7"><path d="M18 66V50M11 55l7-7 7 7M52 72V56M45 61l7-7 7 7M86 66V50M79 55l7-7 7 7"/></g><path d="M30 26Q52 6 74 26" stroke-width="5" stroke-dasharray="1 9"/>`],
   gates: ['Portails', 'Une flèche qui entre dans un portail ressort par l\'autre de la même couleur, dans le sens indiqué.', `<circle cx="28" cy="52" r="20" stroke="#8c4de6"/><circle cx="76" cy="52" r="20" stroke="#8c4de6"/><path d="M4 52H26M78 52H100M90 42L100 52 90 62"/>`],
 };
 function intro(k) { S.seen.push(k); save(); const [t, p, d] = INTRO[k]; sheet(`<div class="mid"><svg class="pic" viewBox="0 0 104 104">${d}</svg><h2>${t}</h2><p>${p}</p><button class="cta" id="ok">Compris</button></div>`, { lock: true }); on('#ok', () => { play('tap'); closeSheet(); }); }

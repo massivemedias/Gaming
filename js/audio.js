@@ -33,6 +33,8 @@ const S = {
   win: () => { [0, 2, 4, 5, 7, 9].forEach((k, i) => { tone(note(k), i * .075, .6, .2, 'triangle'); tone(note(k) * 2, i * .075, .4, .05); }); },
   lose: () => { [392, 330, 262].forEach((f, i) => tone(f, i * .14, .4, .2, 'triangle')); },
   tap: () => tone(520, 0, .06, .1, 'triangle'),
+  fuse: k => { const f = note(Math.min(4 + k * 2, 14)); [1, 1.25, 1.5, 2].forEach((m, i) => tone(f * m, i * .035, .42, .13, 'triangle')); noise(0, .22, .09, 1400, 5200); },
+  slot: k => tone(300 + k * 46, 0, .1, .14, 'triangle'),
   coin: () => { tone(988, 0, .08, .12, 'triangle'); tone(1319, .06, .25, .12, 'triangle'); },
 };
 export function play(n, a = 0) { if (on && ctx && ctx.state === 'running') S[n](a); }

@@ -4,7 +4,7 @@ import { GEMS } from './render.js';
 export const fresh = () => ({
   v: 3, t: 0, lv: 1, stars: {}, coins: 300, hint: 5, erase: 3, wand: 3, theme: 'retro', owned: ['retro', 'retronuit', 'brume', 'encre', 'contraste'], skin: 'classique', skins: ['classique', 'fine'], paid: [], pal: 1, runs: {}, seen: [],
   day: { last: '', streak: 0, best: 0 }, free: { tier: 1, mode: 'classique', seed: 1, wins: {} },
-  h: { n: 5, t: 0, gift: '', left: 3 }, serie: { n: 0, best: 0, top: 0 }, col: { set: 0, n: 0, got: [] }, pass: { m: '', p: 0, got: [] }, tro: 0,
+  h: { n: 5, t: 0, gift: '', left: 3 }, serie: { n: 0, best: 0, top: 0 }, orb: { lv: 1, best: 0 }, col: { set: 0, n: 0, got: [] }, pass: { m: '', p: 0, got: [] }, tro: 0,
   set: { sound: true, haptic: true, glass: 1, speed: 1, zen: false },
 });
 export const today = (o = 0) => { const d = new Date(); d.setDate(d.getDate() + o); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
@@ -72,7 +72,7 @@ export const COINS = [80, 80, 120, 180, 260], PASSPT = [1, 1, 2, 3, 5], TROPH = 
 /* ---------- Fusion de deux sauvegardes (téléphone et compte) ---------- */
 export function upgrade(d) {
   const f = fresh(); if (!d) return f; const S = { ...f, ...d };
-  for (const k of ['set', 'day', 'free', 'h', 'serie', 'col', 'pass']) S[k] = { ...f[k], ...d[k] };
+  for (const k of ['set', 'day', 'free', 'h', 'serie', 'col', 'pass', 'orb']) S[k] = { ...f[k], ...d[k] };
   // Palette rétro : offerte à tous, et mise d'office à qui n'avait jamais changé de couleurs
   if (!d.pal) { S.owned = [...new Set(['retro', 'retronuit', ...S.owned])]; if (S.theme === 'brume') S.theme = 'retro'; S.pal = 1; }
   if ((d.v || 0) < 3) { S.runs = {}; S.coins = (d.coins || 0) + 300; S.v = 3; } return S;
@@ -84,5 +84,5 @@ export function merge(a, b) { // garde le meilleur des deux, sans rien additionn
   for (const k of ['coins', 'hint', 'erase', 'wand', 'tro']) S[k] = Math.max(a[k], b[k]);
   if (o.pass.m === S.pass.m) { S.pass.p = Math.max(a.pass.p, b.pass.p); S.pass.got = [...new Set([...a.pass.got, ...b.pass.got])]; }
   if (o.col.set > S.col.set || (o.col.set === S.col.set && o.col.n > S.col.n)) S.col = structuredClone(o.col);
-  S.serie.best = Math.max(a.serie.best, b.serie.best); S.day = structuredClone(a.day.last > b.day.last ? a.day : b.day); S.set = structuredClone(a.set); S.t = Date.now(); return S;
+  S.serie.best = Math.max(a.serie.best, b.serie.best); S.orb = { lv: Math.max(a.orb.lv, b.orb.lv), best: Math.max(a.orb.best, b.orb.best) }; S.day = structuredClone(a.day.last > b.day.last ? a.day : b.day); S.set = structuredClone(a.set); S.t = Date.now(); return S;
 }

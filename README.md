@@ -11,6 +11,7 @@ Jouer : https://massivemedias.github.io/Gaming/
 - Une nouvelle mécanique tous les 6 à 20 niveaux : 11 formes, double pointe, arêtes dorées, glace, aiguillages, cases d'arrêt, cadenas, bombes, flèches numérotées, portails.
 - 3 étoiles par niveau, une de moins par erreur. À zéro : continuer (offert la première fois, puis en pièces) ou abandonner, ce qui coûte un cœur et fait reculer la série.
 - Récompenses : pièces avec multiplicateur, série de victoires, collection de cristaux, pass du mois, ligue. Tout se gagne en jouant.
+- Mode Orbite : chaque flèche sortie prend une des sept places de l'anneau, trois de la même couleur fusionnent. L'ordre compte enfin : au hasard on perd presque toujours, un bon joueur peut toujours gagner.
 - Un thème et un style de flèches gagnés tous les 30 niveaux, plus des thèmes à acheter en pièces : 19 thèmes et 10 styles en tout.
 - Défi du jour, et cubes à volonté en mode Classique, Chrono, Sans faute ou Zen. Mode tranquille dans les réglages.
 - Compte Google facultatif : la partie suit d'un appareil à l'autre.

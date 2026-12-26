@@ -1,6 +1,7 @@
 // Moteur de rendu WebGL2 écrit pour ce jeu : aucune librairie, une poignée d'appels de dessin,
 // et rien n'est redessiné quand rien ne bouge (batterie).
 import { DIRS, opp } from './gen.js';
+import { palette } from './orbite.js';
 
 const PV = 7;                       // sommets par tranche de ruban
 // Styles de flèche : demi-largeur du corps, de la pointe, longueur de la pointe, relief, matière
@@ -181,7 +182,7 @@ export class Renderer {
     this.cv = canvas; this.dprCap = 2; this.K = SKINS.classique; this.lost = false;
     this.aim(-.65, .5);
     this.zoom = 1; this.pan = [0, 0]; this.scale = 1; this.rise = 1; this.burst = 0; this.shift = 0; this.pulse = 0; this.glassAlpha = .8;
-    this.parts = []; this.level = null; this.badges = [];
+    this.parts = []; this.toks = []; this.level = null; this.badges = [];
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.init(); if (this.level) this.setLevel(this.level, this.poses); this.onrestore?.(); });
     this.init();
@@ -214,11 +215,11 @@ export class Renderer {
     };
     this.P = { arrow: prog(ARROW_V, ARROW_F), shadow: prog(SHADOW_V, SHADOW_F), glass: prog(GLASS_V, GLASS_F), depth: prog(GLASS_V, DEPTH_F), bg: prog(BG_V, BG_F), spr: prog(SPR_V, SPR_F), pt: prog(PT_V, PT_F) };
     this.va = {}; this.b = {};
-    for (const k of ['arrow', 'shade', 'live', 'liveShade', 'glass', 'spr', 'pt', 'bg']) { this.va[k] = gl.createVertexArray(); this.b[k] = gl.createBuffer(); }
-    this.b.idx = gl.createBuffer(); this.b.idxS = gl.createBuffer(); this.key = [];
+    for (const k of ['arrow', 'shade', 'live', 'liveShade', 'tok', 'glass', 'spr', 'pt', 'bg']) { this.va[k] = gl.createVertexArray(); this.b[k] = gl.createBuffer(); }
+    this.b.idx = gl.createBuffer(); this.b.idxS = gl.createBuffer(); this.b.idxT = gl.createBuffer(); this.key = []; this.tokOk = false;
     const attr = (i, n, type, norm, stride, off, div) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, type, norm, stride, off); if (div) gl.vertexAttribDivisor(i, 1); };
     const F = gl.FLOAT, B = gl.BYTE, U = gl.UNSIGNED_BYTE, bind = k => { gl.bindVertexArray(this.va[k]); gl.bindBuffer(gl.ARRAY_BUFFER, this.b[k]); };
-    for (const [va, vb, ix] of [['arrow', 'arrow', 'idx'], ['shade', 'arrow', 'idxS'], ['live', 'live', 'idx'], ['liveShade', 'live', 'idxS']]) {
+    for (const [va, vb, ix] of [['arrow', 'arrow', 'idx'], ['shade', 'arrow', 'idxS'], ['live', 'live', 'idx'], ['tok', 'tok', 'idxT'], ['liveShade', 'live', 'idxS']]) {
       gl.bindVertexArray(this.va[va]); gl.bindBuffer(gl.ARRAY_BUFFER, this.b[vb]); attr(0, 3, F, false, V, 0); attr(1, 4, B, true, V, 12); attr(2, 4, B, true, V, 16); attr(3, 1, F, false, V, 20); attr(4, 4, U, true, V, 24); attr(5, 1, F, false, V, 28);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.b[ix]);
     }
@@ -237,10 +238,11 @@ export class Renderer {
     if (!force && this.cv.width === W2 && this.cv.height === H2) return;
     this.cv.width = W2; this.cv.height = H2; this.w = w; this.h = h; this.gl.viewport(0, 0, W2, H2); this.dirty = true;
   }
-  setSkin(id) { const K = SKINS[id] || SKINS.classique; if (K === this.K) return; this.K = K; if (this.level) { const b = this.burst; this.setLevel(this.level, this.poses); this.burst = b; } }
+  setOrbital(v) { if (!!this.orbital === v) return; this.orbital = v; this.margin = v ? 330 : 250; if (this.theme) this.T.arrows = (v ? palette(this.theme.gl) : this.theme.gl.arrows).map(hex); this.toks = []; this.tokens(true); }
+  setSkin(id) { const K = SKINS[id] || SKINS.classique; if (K === this.K) return; this.K = K; this.tokens(true); if (this.level) { const b = this.burst; this.setLevel(this.level, this.poses); this.burst = b; } }
   setTheme(t) {
-    this.T = Object.fromEntries(Object.entries(t.gl).map(([k, v]) => [k, Array.isArray(v) ? v.map(hex) : typeof v === 'string' ? hex(v) : v]));
-    this.tiles.clear(); this.drawBadges();
+    this.theme = t; this.T = Object.fromEntries(Object.entries(t.gl).map(([k, v]) => [k, Array.isArray(v) ? v.map(hex) : typeof v === 'string' ? hex(v) : v]));
+    this.T.arrows = (this.orbital ? palette(t.gl) : t.gl.arrows).map(hex); this.tokens(true); this.tiles.clear(); this.drawBadges();
     this.key = []; if (this.level) for (let i = 0; i < this.level.arrows.length; i++) this.pose(i);
     this.dirty = true;
   }
@@ -377,6 +379,8 @@ export class Renderer {
       disc(T.gold, [1, 1, 1]); x.strokeStyle = '#2b1d00'; x.lineWidth = 9; x.beginPath(); x.arc(-14, 0, 13, 0, 7); x.moveTo(0, 0); x.lineTo(30, 0); x.lineTo(30, 13); x.moveTo(17, 0); x.lineTo(17, 11); x.stroke();
     } else if (b.kind === 'num') {
       const [k, m, on] = b.text.split('.'); disc(on === '1' ? T.good : [.36, .39, .45], [1, 1, 1]); x.fillStyle = '#fff'; x.font = '800 66px "Radio Canada Big",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(k, 0, 5); if (m === '1') { x.beginPath(); x.arc(0, 0, 36, 0, 7); x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 5; x.stroke(); }
+    } else if (b.kind === 'free') {
+      disc(T.good, [1, 1, 1]); x.strokeStyle = '#fff'; x.lineWidth = 11; x.beginPath(); x.moveTo(-20, 2); x.lineTo(-6, 17); x.lineTo(22, -15); x.stroke();
     } else if (b.kind === 'gem') {
       const G = GEMS[+b.text % GEMS.length][1], P = [[-34, -22], [-16, -42], [16, -42], [34, -22], [0, 44]], poly = (l, c) => { x.beginPath(); l.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...p)); x.closePath(); x.fillStyle = c; x.fill(); };
       x.beginPath(); P.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...p)); x.closePath(); x.strokeStyle = '#fff'; x.lineWidth = 16; x.stroke(); poly(P, G[1]); poly([P[0], P[1], [-14, -20]], G[0]); poly([P[1], P[2], [14, -20], [-14, -20]], G[2]); poly([[-14, -20], [14, -20], P[4]], G[0]); poly([P[2], P[3], [14, -20]], G[1]);
@@ -387,6 +391,27 @@ export class Renderer {
     } else if (b.kind === 'pad') {
       x.beginPath(); x.roundRect(-56, -56, 112, 112, 24); x.fillStyle = css(T.pad); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.roundRect(-25, -30, 17, 60, 6); x.roundRect(8, -30, 17, 60, 6); x.fill();
     }
+  }
+
+  /* --- Jetons de l'anneau (mode Orbite) : une petite flèche par couleur, placée en pixels d'écran --- */
+  tokens(stale) { if (stale) { this.tokOk = false; this.dirty = true; } }
+  buildTokens() {
+    const gl = this.gl, N = this.T.arrows.length, T = { a: new Float32Array([0, 0, -.56, 0, 0, 0, 1, 1, 0, 0, 1.12, 0, .56, 0, 0, 0, 1, 1, 0, 0]), n: 2, jumps: [] }, rows = [], live = this.live, sl = this.slots; let n = 0;
+    this.live = new Set(); this.slots = this.T.arrows.map(() => ({ cap: 40 })); this.tokAt = [];
+    this.T.arrows.forEach((c, i) => { this.write(i, { T, s0: 0, s1: 1.12, c, wide: 1.1, a: 1 }); const S = this.slots[i]; this.tokAt.push([n, S.n]); rows.push(S.u8.slice(0, S.n * PV * V)); n += S.n; });
+    this.live = live; this.slots = sl; const all = new Uint8Array(n * PV * V); let o = 0; for (const r of rows) { all.set(r, o); o += r.length; }
+    const idx = []; for (let r = 0; r < n - 1; r++) for (let p = 0; p < PV - 1; p++) { const v = r * PV + p; idx.push(v, v + 1, v + PV, v + 1, v + PV + 1, v + PV); }
+    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, this.b.tok); gl.bufferData(gl.ARRAY_BUFFER, all, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.b.idxT); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW); this.tokOk = N > 0;
+  }
+  drawTokens(use) { // toks : { c, x, y, s, q } en pixels
+    if (!this.tokOk) this.buildTokens(); const gl = this.gl, d = this.f * this.h / 2, u = use(this.P.arrow), near = d - 300, far = d + 300;
+    gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.bindVertexArray(this.va.tok); gl.uniform2f(u.uK, this.K.w, this.K.h); gl.uniform1f(u.uSkin, this.K.k); gl.uniform1f(u.uRise, 1); gl.uniform3f(u.uC, 0, 0, 0); gl.uniform4f(u.uP, this.f / this.asp, this.f, -(far + near) / (far - near), -2 * far * near / (far - near));
+    for (const t of this.toks) { const [a, n] = this.tokAt[t.c] || [0, 0]; if (n < 2 || t.s < .5) continue; gl.uniform4fv(u.uQ, t.q); gl.uniform1f(u.uS, t.s); gl.uniform4f(u.uCam, t.x - this.w / 2, this.h / 2 - t.y, d, 0); gl.drawElements(gl.TRIANGLES, (n - 1) * (PV - 1) * 6, gl.UNSIGNED_INT, a * (PV - 1) * 6 * 4); }
+    gl.enable(gl.BLEND); gl.depthMask(false);
+  }
+  unproject(x, y, near = 0) { // pixel d'écran vers le repère du cube, à hauteur du centre (ou plus près de l'œil)
+    const { cam } = this.cam(), z = near * this.radius, k = cam[2] - z, iq = [-this.q[0], -this.q[1], -this.q[2], this.q[3]];
+    return qrot(iq, [(x / this.w * 2 - 1) * this.asp / this.f * k - cam[0], (1 - y / this.h * 2) / this.f * k - cam[1], z]).map((v, i) => v + this.center[i]);
   }
 
   /* --- Particules --- */
@@ -405,7 +430,7 @@ export class Renderer {
 
   /* --- Caméra --- */
   cam() {
-    const asp = this.w / this.h, f = 1 / Math.tan(.25), fit = this.radius * 1.01 / Math.sin(Math.atan(Math.tan(.25) * Math.min(1 - 250 / Math.max(500, this.h), asp * 1.02)));
+    const asp = this.w / this.h, f = 1 / Math.tan(.25), fit = this.radius * 1.01 / Math.sin(Math.atan(Math.tan(.25) * Math.min(1 - (this.margin || 250) / Math.max(500, this.h), asp * 1.02)));
     const d = fit / this.zoom; this.camZ = d; this.f = f; this.asp = asp;
     const near = Math.max(.1, d - this.radius * 2.6), far = d + this.radius * 9;
     return { cam: [this.pan[0], this.pan[1] + this.shift * this.radius, d, 0], P: [f / asp, f, -(far + near) / (far - near), -2 * far * near / (far - near)], fit };
@@ -456,6 +481,7 @@ export class Renderer {
         if (this.badges.length > flats) { gl.bindVertexArray(this.va.spr); use(this.P.spr); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.badges.length); }
       }
     }
+    if (this.toks.length) this.drawTokens(use);
     if (this.parts.length) {
       const a = new Float32Array(this.parts.length * 8); this.parts.forEach((q, i) => { const k = 1 - q.t / q.l; a.set([...q.p, q.z * (.4 + .6 * k), ...q.c, Math.min(1, k * 2)], i * 8); });
       gl.bindVertexArray(this.va.pt); gl.bindBuffer(gl.ARRAY_BUFFER, this.b.pt); gl.bufferData(gl.ARRAY_BUFFER, a, gl.DYNAMIC_DRAW); u = use(this.P.pt); gl.uniform1f(u.uPx, this.cv.height * this.f * .5); gl.drawArrays(gl.POINTS, 0, this.parts.length);
