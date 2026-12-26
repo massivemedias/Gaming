@@ -389,7 +389,7 @@ export function generate(spec, seed) {
 
 /* ---------- Progression ---------- */
 export const TIERS = ['Facile', 'Moyen', 'Difficile', 'Extrême', 'Cauchemar'];
-export const UNLOCK = { wrap: 6, shape: 9, two: 12, gold: 18, ice: 26, turns: 34, pads: 44, locks: 54, bombs: 66 };
+export const UNLOCK = { wrap: 1, two: 2, shape: 3, gold: 4, ice: 6, turns: 8, pads: 11, locks: 13, bombs: 16 };
 
 const STYLES = [
   { len: [2, 5], straight: 1.6 }, { len: [3, 7], straight: .9 }, { len: [4, 11], straight: .5 },
@@ -407,22 +407,20 @@ function mechanics(R, tier, has, spec) {
 
 export function campaignSpec(lv) {
   const R = rng(hash('campagne', lv));
-  const tier = lv <= 4 ? 0 : lv % 10 === 0 ? 3 : lv % 5 === 0 ? 2 : lv < 25 ? (lv % 3 ? 0 : 1) : 1;
-  if (lv <= 3) return { tier: 0, shape: 'cube', n: [0, 3, 3, 4][lv], cover: [0, .34, .6, .75][lv], len: [2, 4], straight: 2, deep: .3, tangle: lv * .15, picks: 2 };
-  let n = 4 + Math.min(4, Math.log2(1 + lv / 9)) + (tier === 3 ? 1.2 : tier === 2 ? .6 : 0) + (R() - .5) * 1.2;
-  n = Math.max(4, Math.min(10, Math.round(n)));
+  const tier = lv % 25 === 0 ? 4 : lv % 10 === 0 ? 3 : lv % 5 === 0 ? 2 : lv > 30 && lv % 3 === 0 ? 2 : 1;
+  let n = lv === 1 ? 5 : 5.6 + Math.min(3, Math.log2(1 + lv / 10)) + [0, 0, .7, 1.3, 2][tier] + (R() - .5) * 1.2;
+  n = Math.max(5, Math.min(10, Math.round(n)));
   const spec = {
-    tier, n, shape: 'cube', cover: tier ? .97 : .9, ...STYLES[(R() * STYLES.length) | 0],
-    deep: .8, tangle: .25 + tier * .22 + Math.min(.4, lv / 400), picks: [3, 6, 12, 14][tier], wrap: lv >= UNLOCK.wrap,
+    tier, n, shape: 'cube', cover: .97, ...(lv === 1 ? { len: [2, 7], straight: 1 } : STYLES[(R() * STYLES.length) | 0]),
+    deep: .8, tangle: .55 + tier * .2 + Math.min(.4, lv / 300), picks: [4, 8, 12, 14, 14][tier], wrap: true,
   };
   if (lv >= UNLOCK.shape && R() < .55) spec.shape = OTHER[(R() * OTHER.length) | 0];
   const intro = Object.keys(UNLOCK).find(k => UNLOCK[k] === lv);
-  if (intro && intro !== 'wrap') { // niveau de découverte
+  if (intro && lv > 1) { // niveau de découverte
     if (intro === 'shape') spec.shape = 'equerre';
-    else { spec.shape = 'cube'; spec.n = Math.min(spec.n, 6); spec[intro] = { two: 5, gold: 4, ice: 3, turns: 5, pads: 4, locks: 2, bombs: 1 }[intro]; }
+    else { spec.shape = 'cube'; spec[intro] = { two: 5, gold: 4, ice: 3, turns: 5, pads: 4, locks: 2, bombs: 1 }[intro]; }
     spec.intro = intro;
   } else mechanics(R, tier, m => lv > UNLOCK[m], spec);
-  if (lv === UNLOCK.wrap) spec.intro = 'wrap';
   return fit(spec);
 }
 export function freeSpec(tier, seed) {

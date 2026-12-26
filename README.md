@@ -4,7 +4,7 @@ Casse-tête 3D : un cube couvert de flèches, à vider dans le bon ordre. Sans p
 
 ## Contenu
 
-- Campagne sans fin : chaque niveau est unique et toujours faisable. Difficile aux multiples de 5, Extrême aux multiples de 10.
+- Campagne sans fin : chaque niveau est unique et toujours faisable. Difficile aux multiples de 5, Extrême aux multiples de 10, Cauchemar aux multiples de 25.
 - Défi du jour avec série, et cubes à volonté de Facile à Cauchemar en mode Classique, Chrono, Sans faute ou Zen.
 - Mécaniques : flèches pliées, 11 formes, double pointe, arêtes dorées, flèches gelées, aiguillages, cases d'arrêt, clés et cadenas, bombes.
 - Indices, gommes et baguettes gagnés en jouant. 8 thèmes, dont un à couleurs sûres pour le daltonisme.

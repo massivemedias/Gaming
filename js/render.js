@@ -27,7 +27,7 @@ export const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 
 
 /* ---------- Trajectoires : ligne centrale échantillonnée sur la surface ---------- */
 // Échantillon = [s, px,py,pz, nx,ny,nz, sx,sy,sz]
-const ST = 10, EDGE = .16, TURN = .32;
+const ST = 10, EDGE = .2, TURN = .32, BEV = .15;
 export function makeTrack(g, seq, exitDir) {
   const out = []; let s = 0, last = null;
   const push = (p, n, side) => {
@@ -92,14 +92,15 @@ layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2)
 uniform float uRise; out vec3 vN; out vec3 vV; out vec4 vC; out float vH;
 const vec2 PR[7]=vec2[7](vec2(1.,0.),vec2(.97,.62),vec2(.74,.93),vec2(0.,1.),vec2(-.74,.93),vec2(-.97,.62),vec2(-1.,0.));
 const vec2 PN[7]=vec2[7](vec2(1.,.0),vec2(.88,.47),vec2(.34,.94),vec2(0.,1.),vec2(-.34,.94),vec2(-.88,.47),vec2(-1.,.0));
-void main(){ int i=gl_VertexID%7; float h=.15*uRise*min(1.,.35+aW/.172*.65)*(.4+.6*aCol.a);
+void main(){ int i=gl_VertexID%7; float h=.17*uRise*min(1.,.4+aW/.172*.6)*min(1.,aW/.02);
  vec3 p=aP+aS.xyz*PR[i].x*aW+aN.xyz*(PR[i].y*h+.004);
  vN=rot(normalize(aS.xyz*PN[i].x+aN.xyz*PN[i].y)); vV=view(p); vC=aCol; vH=PR[i].y; gl_Position=proj(vV);}`;
-const ARROW_F = `${HEAD} in vec3 vN; in vec3 vV; in vec4 vC; in float vH; out vec4 o; uniform vec3 uL; uniform float uGloss;
-void main(){ vec3 n=normalize(vN), v=normalize(-vV), l=normalize(uL); float d=dot(n,l)*.5+.5;
- vec3 c=vC.rgb*(.52+.62*d*d)*mix(.72,1.,vH);
- float s=pow(max(dot(n,normalize(l+v)),0.),48.)*uGloss; float f=pow(1.-max(dot(n,v),0.),3.)*.18;
- o=vec4(c+s+f*mix(vec3(1.),vC.rgb,.5),1.);}`;
+const ENV = `float box(vec3 r){ vec3 q=r/max(r.y,.001); float b=smoothstep(.95,.55,abs(q.x+.35))*smoothstep(.95,.5,abs(q.z-.55)); return r.y>0.?b:0.; }
+vec3 lit(vec3 base,vec3 n,vec3 v,float gloss,vec3 shade){ float up=n.y*.5+.5, k=max(dot(n,normalize(vec3(-.55,.62,.62))),0.), side=max(dot(n,normalize(vec3(.9,.1,.3))),0.);
+ vec3 c=base*mix(shade,vec3(1.),clamp(.12+.38*up+.62*k+.12*side,0.,1.)); vec3 r=reflect(-v,n); float fr=.25+.75*pow(1.-max(dot(n,v),0.),4.);
+ return c+(box(r)*.75+max(r.y,0.)*.12)*gloss*fr; }`;
+const ARROW_F = `${HEAD} in vec3 vN; in vec3 vV; in vec4 vC; in float vH; out vec4 o; uniform float uGloss; ${ENV}
+void main(){ vec3 n=normalize(vN), v=normalize(-vV); vec3 c=vC.rgb; o=vec4(lit(c,n,v,uGloss*1.7,vec3(.42,.42,.5))*mix(.7,1.,smoothstep(0.,.7,vH)),1.);}`;
 
 const SHADOW_V = `${HEAD}${XF}
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec4 aS; layout(location=3) in float aW; layout(location=4) in vec4 aCol;
@@ -108,29 +109,23 @@ void main(){ int i=gl_VertexID%7; vX=1.-float(i)/3.; float w=aW+.15; vec3 v=view
  float f=dot(rot(aN.xyz),normalize(-v)); vA=smoothstep(.0,.2,f)*min(1.,aW/.1)*uRise*aCol.a; v+=vec3(.03,-.06,0.)*uS; gl_Position=proj(v); gl_Position.z-=.0004*gl_Position.w;}`;
 const SHADOW_F = `${HEAD} in float vX; in float vA; uniform vec4 uSh; out vec4 o; void main(){ float a=1.-abs(vX); a=smoothstep(0.,.8,a); o=vec4(uSh.rgb,uSh.a*a*vA);}`;
 
-// Verre : un quadrilatère par case, les arêtes et le biseau sont calculés dans le nuanceur
+// Cube : arêtes et coins réellement arrondis, éclairage satiné
 const GLASS_V = `${HEAD}${XF}
-layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aT; layout(location=3) in vec4 aE; layout(location=4) in float aR;
-uniform float uBurst; out vec2 vU; out vec3 vN; out vec3 vT; out vec3 vB; out vec3 vV; flat out vec4 vE; out float vF;
-void main(){ vec2 q=vec2(gl_VertexID==1||gl_VertexID==2||gl_VertexID==4?1.:-1., gl_VertexID==2||gl_VertexID==4||gl_VertexID==5?1.:-1.); vU=q;
- vec3 b=cross(aN,aT); float k=uBurst, z=1.-k*k; vec3 p=aP+(aT*q.x+b*q.y)*.5*z;
- p+=(aN*(1.+aR*4.)+(aP-uC)*.35*aR)*k*(2.-k)*2.2;
- vN=rot(aN); vT=rot(aT); vB=rot(b); vE=aE; vV=view(p); vF=1.-k; gl_Position=proj(vV);}`;
-const GLASS_F = `${HEAD} in vec2 vU; in vec3 vN; in vec3 vT; in vec3 vB; in vec3 vV; flat in vec4 vE; in float vF; out vec4 o;
-uniform vec3 uL; uniform vec3 uGlass; uniform vec3 uEdge; uniform vec3 uGold; uniform vec3 uDot; uniform float uAlpha; uniform float uPulse;
+layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aU; layout(location=3) in vec4 aE; layout(location=4) in vec3 aC; layout(location=5) in vec4 aM;
+uniform float uBurst; out vec2 vU; out vec3 vN; out vec3 vF; out vec3 vV; flat out vec4 vE; out float vA;
+void main(){ vU=aU; float k=uBurst; vec3 p=mix(aP,aC,k*k); p+=(aM.xyz*(1.+aM.w*4.)+(aC-uC)*.35*aM.w)*k*(2.-k)*2.2;
+ vN=rot(aN); vF=rot(aM.xyz); vE=aE; vV=view(p); vA=1.-k; gl_Position=proj(vV);}`;
+const GLASS_F = `${HEAD} in vec2 vU; in vec3 vN; in vec3 vF; in vec3 vV; flat in vec4 vE; in float vA; out vec4 o; ${ENV}
+uniform vec3 uGlass; uniform vec3 uEdge; uniform vec3 uGold; uniform vec3 uDot; uniform vec3 uShade; uniform float uAlpha; uniform float uGloss;
 // vE : +T, -T, +B, -B ; 0 rien, 1 saillante, 2 dorée, 3 rentrante
 void main(){ vec3 n=normalize(vN), v=normalize(-vV); float ndv=dot(n,v); if(ndv<=0.) discard;
- vec4 d=vec4(1.-vU.x,1.+vU.x,1.-vU.y,1.+vU.y)*.5; vec4 conv=step(.5,vE)*step(vE,vec4(2.5)); vec4 au=step(1.5,vE)*step(vE,vec4(2.5)); vec4 conc=step(2.5,vE);
- vec4 bev=(1.-smoothstep(vec4(0.),vec4(.13),d))*conv;
- vec3 m=normalize(n+(vT*(bev.x-bev.y)+vB*(bev.z-bev.w))*.9);
- vec3 l=normalize(uL); float li=dot(m,l)*.5+.5; vec3 c=uGlass*(.66+.36*li);
- float e=max(max(bev.x,bev.y),max(bev.z,bev.w)); c=mix(c,uEdge,e*.55);
- vec4 occ=(1.-smoothstep(vec4(0.),vec4(.5),d))*conc; c*=1.-.28*max(max(occ.x,occ.y),max(occ.z,occ.w));
- float r=length(vU)*.5, w=fwidth(r); c=mix(c,uDot,(1.-smoothstep(.045-w,.045+w,r))*.75);
- float fw=fwidth(vU.x)*.5+fwidth(vU.y)*.5; vec4 gl=(1.-smoothstep(vec4(.13-fw),vec4(.13+fw),d))*au; float gd=max(max(gl.x,gl.y),max(gl.z,gl.w));
- vec3 gc=uGold*(.75+.5*li)*(1.+.12*uPulse); c=mix(c,gc,gd);
- float s=pow(max(dot(m,normalize(l+v)),0.),60.); c+=s*.14;
- float a=mix(uAlpha,.97,max(max(e*.8,gd),pow(1.-ndv,3.)*.8)); o=vec4(c,a*vF);}`;
+ vec4 d=vec4(1.-vU.x,1.+vU.x,1.-vU.y,1.+vU.y)*.5; vec4 au=step(1.5,vE)*step(vE,vec4(2.5)), conc=step(2.5,vE);
+ float bend=1.-dot(n,normalize(vF)); vec3 base=mix(uGlass,uEdge,smoothstep(.0,.2,bend)*.7);
+ float r=length(vU)*.5, w=fwidth(r); base=mix(base,uDot,(1.-smoothstep(.05-w,.05+w,r))*.5);
+ float fw=(fwidth(vU.x)+fwidth(vU.y))*.35; vec4 gl=(1.-smoothstep(vec4(.17-fw),vec4(.17+fw),d))*au; float gd=max(max(gl.x,gl.y),max(gl.z,gl.w)); base=mix(base,uGold,gd);
+ vec4 oc=(1.-smoothstep(vec4(0.),vec4(.6),d))*conc; float occ=1.-.3*max(max(oc.x,oc.y),max(oc.z,oc.w));
+ vec3 c=lit(base,n,v,uGloss*(1.+gd),uShade)*occ;
+ o=vec4(c,mix(uAlpha,1.,max(gd,smoothstep(.0,.15,bend)))*vA);}`;
 const DEPTH_F = `${HEAD} in vec3 vN; in vec3 vV; out vec4 o; void main(){ if(dot(vN,-vV)<=0.) discard; o=vec4(0.);}`;
 
 const BG_V = `${HEAD} out vec2 vU; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); vU=p; gl_Position=vec4(p,.9999,1.);}`;
@@ -154,14 +149,16 @@ const PT_F = `${HEAD} in vec4 vC; flat in float vR; out vec4 o; void main(){ vec
 /* ---------- Moteur ---------- */
 export class Renderer {
   constructor(canvas) {
-    this.cv = canvas; this.dprCap = 2.5; this.lost = false;
-    this.q = qnorm(qmul(qaxis(1, 0, 0, .5), qaxis(0, 1, 0, -.65)));
+    this.cv = canvas; this.dprCap = 2; this.lost = false;
+    this.aim(-.65, .5);
     this.zoom = 1; this.pan = [0, 0]; this.scale = 1; this.rise = 1; this.burst = 0; this.shift = 0; this.pulse = 0; this.glassAlpha = .8;
     this.parts = []; this.level = null; this.badges = [];
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.init(); if (this.level) this.setLevel(this.level, this.poses); this.onrestore?.(); });
     this.init();
   }
+  // Plateau tournant : le cube reste toujours droit
+  aim(yaw, pitch) { this.yaw = yaw; this.pitch = Math.max(-1.42, Math.min(1.42, pitch)); this.q = qmul(qaxis(1, 0, 0, this.pitch), qaxis(0, 1, 0, this.yaw)); this.dirty = true; }
   init() {
     const gl = this.gl = this.cv.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', stencil: false });
     if (!gl) throw new Error('WebGL2 absent');
@@ -174,13 +171,15 @@ export class Renderer {
     };
     this.P = { arrow: prog(ARROW_V, ARROW_F), shadow: prog(SHADOW_V, SHADOW_F), glass: prog(GLASS_V, GLASS_F), depth: prog(GLASS_V, DEPTH_F), bg: prog(BG_V, BG_F), spr: prog(SPR_V, SPR_F), pt: prog(PT_V, PT_F) };
     this.va = {}; this.b = {};
-    for (const k of ['arrow', 'glass', 'spr', 'pt', 'bg']) { this.va[k] = gl.createVertexArray(); this.b[k] = gl.createBuffer(); }
-    this.b.idx = gl.createBuffer();
+    for (const k of ['arrow', 'shade', 'live', 'liveShade', 'glass', 'spr', 'pt', 'bg']) { this.va[k] = gl.createVertexArray(); this.b[k] = gl.createBuffer(); }
+    this.b.idx = gl.createBuffer(); this.b.idxS = gl.createBuffer(); this.key = [];
     const attr = (i, n, type, norm, stride, off, div) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, type, norm, stride, off); if (div) gl.vertexAttribDivisor(i, 1); };
     const F = gl.FLOAT, B = gl.BYTE, U = gl.UNSIGNED_BYTE, bind = k => { gl.bindVertexArray(this.va[k]); gl.bindBuffer(gl.ARRAY_BUFFER, this.b[k]); };
-    bind('arrow'); attr(0, 3, F, false, V, 0); attr(1, 4, B, true, V, 12); attr(2, 4, B, true, V, 16); attr(3, 1, F, false, V, 20); attr(4, 4, U, true, V, 24);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.b.idx);
-    bind('glass'); [3, 3, 3, 4, 1].reduce((o, n, i) => (attr(i, n, F, false, 56, o, 1), o + n * 4), 0);
+    for (const [va, vb, ix] of [['arrow', 'arrow', 'idx'], ['shade', 'arrow', 'idxS'], ['live', 'live', 'idx'], ['liveShade', 'live', 'idxS']]) {
+      gl.bindVertexArray(this.va[va]); gl.bindBuffer(gl.ARRAY_BUFFER, this.b[vb]); attr(0, 3, F, false, V, 0); attr(1, 4, B, true, V, 12); attr(2, 4, B, true, V, 16); attr(3, 1, F, false, V, 20); attr(4, 4, U, true, V, 24);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.b[ix]);
+    }
+    bind('glass'); [3, 3, 2, 4, 3, 4].reduce((o, n, i) => (attr(i, n, F, false, 76, o), o + n * 4), 0);
     bind('spr'); [3, 3, 3, 4].reduce((o, n, i) => (attr(i, n, F, false, 52, o, 1), o + n * 4), 0);
     bind('pt'); attr(0, 4, F, false, 32, 0); attr(1, 4, F, false, 32, 16);
     gl.bindVertexArray(null);
@@ -190,7 +189,7 @@ export class Renderer {
     this.resize(true);
   }
   resize(force) {
-    const w = this.cv.clientWidth, h = this.cv.clientHeight, d = Math.min(devicePixelRatio || 1, this.dprCap);
+    const w = this.cv.clientWidth, h = this.cv.clientHeight, d = Math.min(devicePixelRatio || 1, this.dprCap, Math.sqrt(3.2e6 / Math.max(1, w * h)));
     const W2 = Math.round(w * d), H2 = Math.round(h * d);
     if (!force && this.cv.width === W2 && this.cv.height === H2) return;
     this.cv.width = W2; this.cv.height = H2; this.w = w; this.h = h; this.gl.viewport(0, 0, W2, H2); this.dirty = true;
@@ -198,7 +197,7 @@ export class Renderer {
   setTheme(t) {
     this.T = Object.fromEntries(Object.entries(t.gl).map(([k, v]) => [k, Array.isArray(v) ? v.map(hex) : typeof v === 'string' ? hex(v) : v]));
     this.tileKey = []; this.drawBadges();
-    if (this.level) for (let i = 0; i < this.level.arrows.length; i++) this.pose(i);
+    this.key = []; if (this.level) for (let i = 0; i < this.level.arrows.length; i++) this.pose(i);
     this.dirty = true;
   }
 
@@ -206,13 +205,26 @@ export class Renderer {
   setLevel(L, poses) {
     const gl = this.gl, g = L.g; this.level = L; this.poses = poses; this.parts = []; this.burst = 0;
     this.center = [g.X / 2, g.Y / 2, g.Z / 2]; this.radius = Math.hypot(g.X, g.Y, g.Z) / 2;
-    const a = new Float32Array(g.N * 14);
+    const va = [], T1 = [0, .35, .7, 1];
     g.cells.forEach((c, i) => {
-      const n = DIRS[c.d], t = (c.d + 2) % 6 & ~1, b = cross(n, DIRS[t]), bd = DIRS.findIndex(D => D[0] === b[0] && D[1] === b[1] && D[2] === b[2]);
-      const E = d => { const k = i * 6 + d; return g.nt[k] === 2 ? 3 : g.nt[k] === 1 ? (g.gold[k] ? 2 : 1) : 0; };
-      a.set([c.px, c.py, c.pz, ...n, ...DIRS[t], E(t), E(opp(t)), E(bd), E(opp(bd)), ((i * 7919) % 101) / 101], i * 14);
+      const n = DIRS[c.d], td = (c.d + 2) % 6 & ~1, t = DIRS[td], b = cross(n, t), bd = DIRS.findIndex(D => D[0] === b[0] && D[1] === b[1] && D[2] === b[2]);
+      const E = [td, opp(td), bd, opp(bd)].map(d => { const k = i * 6 + d; return g.nt[k] === 2 ? 3 : g.nt[k] === 1 ? (g.gold[k] ? 2 : 1) : 0; }), cv = e => e === 1 || e === 2;
+      const axis = (hi, lo) => { // [position dans la case, position rentrée, tangente du biseau]
+        const o = []; if (cv(lo)) for (const k of T1) o.push([-.5 + BEV * k, -.5 + BEV, -(1 - k)]); else o.push([-.5, -.5, 0]);
+        if (cv(hi)) for (const k of [...T1].reverse()) o.push([.5 - BEV * k, .5 - BEV, 1 - k]); else o.push([.5, .5, 0]); return o;
+      };
+      const X = axis(E[0], E[1]), Y = axis(E[2], E[3]), C = [c.px, c.py, c.pz], rnd = ((i * 7919) % 101) / 101;
+      // Le biseau s'efface là où l'arête bute contre un mur, sinon il resterait un trou
+      const D4 = [td, opp(td), bd, opp(bd)], stops = (d, e) => { const k = i * 6 + e; return !(g.nt[k] === 1 || (g.nt[k] === 0 && g.nt[g.nx[k] * 6 + d] === 1)); };
+      const vert = (x, y) => {
+        const tx = Math.tan(x[2] * Math.PI / 4), ty = Math.tan(y[2] * Math.PI / 4), l = Math.hypot(1, tx, ty), N = [0, 1, 2].map(k => (n[k] + t[k] * tx + b[k] * ty) / l), h = tx || ty ? BEV : 0;
+        const flatX = x[2] && Math.abs(y[0]) === .5 && !y[2] && stops(D4[x[2] > 0 ? 0 : 1], D4[y[0] > 0 ? 2 : 3]), flatY = y[2] && Math.abs(x[0]) === .5 && !x[2] && stops(D4[y[2] > 0 ? 2 : 3], D4[x[0] > 0 ? 0 : 1]);
+        va.push(...(flatX || flatY ? [0, 1, 2].map(k => C[k] + t[k] * x[0] + b[k] * y[0]) : [0, 1, 2].map(k => C[k] + t[k] * x[1] + b[k] * y[1] - n[k] * h + N[k] * h)), ...N, x[0] * 2, y[0] * 2, ...E, ...C, ...n, rnd);
+      };
+      for (let y = 0; y < Y.length - 1; y++) for (let x = 0; x < X.length - 1; x++) { vert(X[x], Y[y]); vert(X[x + 1], Y[y]); vert(X[x + 1], Y[y + 1]); vert(X[x], Y[y]); vert(X[x + 1], Y[y + 1]); vert(X[x], Y[y + 1]); }
     });
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.b.glass); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW);
+    this.nGlass = va.length / 19; gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.b.glass); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(va), gl.STATIC_DRAW);
     // Un emplacement par flèche, plus un pour l'aperçu de trajectoire
     let base = 0; this.slots = L.arrows.map((ar, i) => {
       const f = makeTrack(g, [...ar.body, ...ar.ray], ar.exit), len = f.mids[ar.body.length - 1] - f.mids[0] + TAIL + TIP;
@@ -222,13 +234,11 @@ export class Renderer {
     });
     this.slots.push({ base, cap: 420 }); base += 420;
     this.buf = new ArrayBuffer(base * PV * V); this.f32 = new Float32Array(this.buf); this.i8 = new Int8Array(this.buf); this.u8 = new Uint8Array(this.buf);
-    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, this.b.arrow); gl.bufferData(gl.ARRAY_BUFFER, this.buf.byteLength, gl.DYNAMIC_DRAW);
-    const idx = new Uint32Array(base * (PV - 1) * 6); let k = 0;
-    for (const s of this.slots) for (let r = 0; r < s.cap - 1; r++) for (let p = 0; p < PV - 1; p++) {
-      const v = (s.base + r) * PV + p; idx[k++] = v; idx[k++] = v + 1; idx[k++] = v + PV; idx[k++] = v + 1; idx[k++] = v + PV + 1; idx[k++] = v + PV;
-    }
-    this.nIdx = k; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.b.idx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx.subarray(0, k), gl.STATIC_DRAW);
+    const mk = (list, buf) => { const idx = new Uint32Array((base - 1) * list.length * 6); let k = 0; for (let r = 0; r < base - 1; r++) for (const [p, q] of list) { const v = r * PV; idx[k++] = v + p; idx[k++] = v + q; idx[k++] = v + PV + p; idx[k++] = v + q; idx[k++] = v + PV + q; idx[k++] = v + PV + p; } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW); };
+    gl.bindVertexArray(null); mk([[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6]], this.b.idx); mk([[0, 3], [3, 6]], this.b.idxS);
+    this.live = new Set(); this.key = []; this.hold = true;
     for (let i = 0; i < L.arrows.length; i++) this.pose(i);
+    this.hold = false; gl.bindBuffer(gl.ARRAY_BUFFER, this.b.arrow); gl.bufferData(gl.ARRAY_BUFFER, this.u8, gl.STATIC_DRAW); this.liveBuf = new Uint8Array(0);
     this.preview(null); this.dirty = true;
   }
 
@@ -242,7 +252,9 @@ export class Renderer {
   }
   pose(i) {
     const p = this.poses[i], ar = this.level.arrows[i];
-    if (p.gone) return this.write(i, null);
+    this.dirty = true; if (p.gone) { this.live.delete(i); this.slots[i].n = 0; return; }
+    const rest = !p.slide && !(p.flash > 0) && !(p.lift > 0) && !p.rev && (p.thin ?? 1) === 1, key = rest ? `${p.off}|${this.states?.[i]?.ice > 0}|${this.states?.[i]?.locked}` : '';
+    if (rest && this.key[i] === key) { this.slots[i].n = this.slots[i].rest; this.live.delete(i); return; }
     const { T, s0, s1 } = this.span(i); let c = this.T.arrows[ar.color];
     const st = this.states?.[i];
     if (st?.ice > 0) c = c.map((v, k) => v * .22 + this.T.ice[k] * .78);
@@ -251,17 +263,18 @@ export class Renderer {
     if (p.lift > 0) c = c.map(v => v + (1 - v) * .22 * p.lift);
     // S'amincit une fois sortie du cube
     const out = Math.max(0, s0 - T.edge), thin = Math.max(0, 1 - out / 9) * (p.thin ?? 1);
-    this.write(i, { T, s0, s1, c, wide: (1 + (p.lift || 0) * .16) * thin, two: !!ar.two, a: 1 });
+    this.write(i, { T, s0, s1, c, wide: (1 + (p.lift || 0) * .16) * thin, two: !!ar.two, a: 1, rest }); if (rest) { this.key[i] = key; this.slots[i].rest = this.slots[i].n; }
   }
   write(i, o) {
-    const S = this.slots[i], { f32, i8, u8 } = this, start = S.base * PV * V; let n = 0;
-    if (!o || o.s1 - o.s0 < .01) f32.fill(0, start / 4, start / 4 + S.cap * PV * 7);
-    else {
+    const S = this.slots[i]; this.dirty = true; if (!o || o.s1 - o.s0 < .01) { S.n = 0; this.live.delete(i); return; }
+    if (!o.rest && !S.f32) { S.buf = new ArrayBuffer(S.cap * PV * V); S.f32 = new Float32Array(S.buf); S.i8 = new Int8Array(S.buf); S.u8 = new Uint8Array(S.buf); }
+    const { f32, i8, u8 } = o.rest ? this : S, B0 = o.rest ? S.base : 0, start = B0 * PV * V; let n = 0;
+    {
       const { T, s0, s1, c, wide, two, a } = o, L = s1 - s0, tmp = this._t || (this._t = new Float32Array(9));
       const R = Math.min(255, c[0] * 255), G = Math.min(255, c[1] * 255), B = Math.min(255, c[2] * 255), al = a * 255;
       const emit = (s, w) => {
         if (n >= S.cap) return; trackAt(T, s, tmp); w *= wide;
-        const v0 = (S.base + n) * PV * V; f32[v0 / 4] = tmp[0]; f32[v0 / 4 + 1] = tmp[1]; f32[v0 / 4 + 2] = tmp[2];
+        const v0 = (B0 + n) * PV * V; f32[v0 / 4] = tmp[0]; f32[v0 / 4 + 1] = tmp[1]; f32[v0 / 4 + 2] = tmp[2];
         for (let k = 0; k < 3; k++) { i8[v0 + 12 + k] = tmp[3 + k] * 127; i8[v0 + 16 + k] = tmp[6 + k] * 127; }
         f32[v0 / 4 + 5] = w; u8[v0 + 24] = R; u8[v0 + 25] = G; u8[v0 + 26] = B; u8[v0 + 27] = al;
         for (let p = 1; p < PV; p++) f32.copyWithin(v0 / 4 + p * 7, v0 / 4, v0 / 4 + 7);
@@ -276,11 +289,10 @@ export class Renderer {
       while (lo < hi) { const m = (lo + hi) >> 1; if (A[m * ST] <= from) lo = m + 1; else hi = m; }
       for (; lo < T.n && A[lo * ST] < to; lo++) emit(A[lo * ST], w0);
       for (let k = headUp.length - 1; k >= 0; k--) emit(s1 - headUp[k][0], headUp[k][1]);
-      const lastV = (S.base + n - 1) * PV * 7;
-      for (let k = n; k < S.cap; k++) f32.copyWithin((S.base + k) * PV * 7, lastV, lastV + PV * 7);
     }
-    const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, this.b.arrow);
-    gl.bufferSubData(gl.ARRAY_BUFFER, start, this.u8, start, S.cap * PV * V); this.dirty = true;
+    S.n = n;
+    if (!o.rest) this.live.add(i);
+    else { this.live.delete(i); if (!this.hold) { const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, this.b.arrow); gl.bufferSubData(gl.ARRAY_BUFFER, start, u8, start, n * PV * V); } }
   }
   preview(o) { // o = { i, steps, rev, ok }
     const k = this.slots.length - 1; if (!o) return this.write(k, null);
@@ -339,32 +351,47 @@ export class Renderer {
 
   /* --- Caméra --- */
   cam() {
-    const asp = this.w / this.h, f = 1 / Math.tan(.30), fit = this.radius * 1.01 / Math.sin(Math.atan(Math.tan(.30) * Math.min(1, asp * 1.02)));
+    const asp = this.w / this.h, f = 1 / Math.tan(.25), fit = this.radius * 1.01 / Math.sin(Math.atan(Math.tan(.25) * Math.min(1 - 250 / Math.max(500, this.h), asp * 1.02)));
     const d = fit / this.zoom; this.camZ = d; this.f = f; this.asp = asp;
     const near = Math.max(.1, d - this.radius * 2.6), far = d + this.radius * 9;
     return { cam: [this.pan[0], this.pan[1] + this.shift * this.radius, d, 0], P: [f / asp, f, -(far + near) / (far - near), -2 * far * near / (far - near)], fit };
   }
+  pack() { // rassemble les flèches en mouvement et liste les plages fixes à dessiner
+    const gl = this.gl, runs = []; let rows = 0; for (const i of this.live) rows += this.slots[i].n;
+    this.liveRows = rows;
+    if (rows) {
+      const need = rows * PV * V; if (this.liveBuf.length < need) this.liveBuf = new Uint8Array(need * 2); let o = 0;
+      for (const i of this.live) { const S = this.slots[i], l = S.n * PV * V; this.liveBuf.set(S.u8.subarray(0, l), o); o += l; }
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.b.live); gl.bufferData(gl.ARRAY_BUFFER, this.liveBuf, gl.STREAM_DRAW, 0, need);
+    }
+    for (let i = 0; i < this.slots.length - 1; i++) { const S = this.slots[i]; if (S.n > 1 && !this.live.has(i)) runs.push(S.base, S.n - 1); }
+    return runs;
+  }
+  ribbons(fixed, live, per, runs) {
+    const gl = this.gl; gl.bindVertexArray(this.va[fixed]); for (let k = 0; k < runs.length; k += 2) gl.drawElements(gl.TRIANGLES, runs[k + 1] * per, gl.UNSIGNED_INT, runs[k] * per * 4);
+    if (this.liveRows > 1) { gl.bindVertexArray(this.va[live]); gl.drawElements(gl.TRIANGLES, (this.liveRows - 1) * per, gl.UNSIGNED_INT, 0); }
+  }
   draw() {
     if (this.lost || !this.level || !this.T) return; const gl = this.gl, T = this.T, { cam, P } = this.cam();
     this.dirty = false; gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.CULL_FACE);
-    const use = o => { gl.useProgram(o.p); const u = o.u; if (u.uQ) { gl.uniform4fv(u.uQ, this.q); gl.uniform3fv(u.uC, this.center); gl.uniform4fv(u.uCam, cam); gl.uniform4fv(u.uP, P); gl.uniform1f(u.uS, this.scale); } if (u.uL) gl.uniform3f(u.uL, -.45, .85, .75); if (u.uRise) gl.uniform1f(u.uRise, this.rise); return u; };
+    const use = o => { gl.useProgram(o.p); const u = o.u; if (u.uQ) { gl.uniform4fv(u.uQ, this.q); gl.uniform3fv(u.uC, this.center); gl.uniform4fv(u.uCam, cam); gl.uniform4fv(u.uP, P); gl.uniform1f(u.uS, this.scale); } if (u.uGloss) gl.uniform1f(u.uGloss, T.gloss); if (u.uRise) gl.uniform1f(u.uRise, this.rise); return u; };
     let u;
     gl.disable(gl.BLEND);
     // flèches
-    gl.bindVertexArray(this.va.arrow); u = use(this.P.arrow); gl.uniform1f(u.uGloss, T.gloss); if (this.rise > .01) gl.drawElements(gl.TRIANGLES, this.nIdx, gl.UNSIGNED_INT, 0);
+    const runs = this.pack(); use(this.P.arrow); if (this.rise > .01) this.ribbons('arrow', 'live', 36, runs);
     // fond, derrière tout le reste
     gl.depthMask(false); gl.bindVertexArray(this.va.bg); u = use(this.P.bg); gl.uniform3fv(u.uA, T.bgA); gl.uniform3fv(u.uB, T.bgB); gl.uniform1f(u.uAsp, this.asp);
     const sc = this.f / cam[2]; gl.uniform4f(u.uBlob, cam[0] * sc, (cam[1] - this.radius * 1.25) * sc, this.radius * .95 * sc * this.scale, T.blob * this.scale * (1 - this.burst)); gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.enable(gl.BLEND);
     // verre, puis sa profondeur seule
     if (this.burst < 1) {
-      gl.bindVertexArray(this.va.glass); u = use(this.P.glass); gl.uniform1f(u.uBurst, this.burst); gl.uniform3fv(u.uGlass, T.glass); gl.uniform3fv(u.uEdge, T.edge); gl.uniform3fv(u.uGold, T.gold); gl.uniform3fv(u.uDot, T.dot); gl.uniform1f(u.uAlpha, this.glassAlpha); gl.uniform1f(u.uPulse, this.pulse);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.level.g.N);
+      gl.bindVertexArray(this.va.glass); u = use(this.P.glass); gl.uniform1f(u.uBurst, this.burst); gl.uniform3fv(u.uGlass, T.glass); gl.uniform3fv(u.uEdge, T.edge); gl.uniform3fv(u.uGold, T.gold); gl.uniform3fv(u.uDot, T.dot); gl.uniform1f(u.uAlpha, this.glassAlpha); gl.uniform3fv(u.uShade, T.shade);
+      gl.drawArrays(gl.TRIANGLES, 0, this.nGlass);
       if (!this.burst) {
-        gl.depthMask(true); gl.colorMask(false, false, false, false); u = use(this.P.depth); gl.uniform1f(u.uBurst, 0); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.level.g.N); gl.colorMask(true, true, true, true); gl.depthMask(false);
+        gl.depthMask(true); gl.colorMask(false, false, false, false); u = use(this.P.depth); gl.uniform1f(u.uBurst, 0); gl.drawArrays(gl.TRIANGLES, 0, this.nGlass); gl.colorMask(true, true, true, true); gl.depthMask(false);
         gl.bindVertexArray(this.va.spr); u = use(this.P.spr); gl.bindTexture(gl.TEXTURE_2D, this.tex);
         const flats = this.badges.filter(b => b.flat).length; if (flats) gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, flats);
-        gl.bindVertexArray(this.va.arrow); u = use(this.P.shadow); gl.uniform4f(u.uSh, ...T.shadow, T.shadowA); gl.drawElements(gl.TRIANGLES, this.nIdx, gl.UNSIGNED_INT, 0);
+        u = use(this.P.shadow); gl.uniform4f(u.uSh, ...T.shadow, T.shadowA); this.ribbons('shade', 'liveShade', 12, runs);
         if (this.badges.length > flats) { gl.bindVertexArray(this.va.spr); use(this.P.spr); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.badges.length); }
       }
     }

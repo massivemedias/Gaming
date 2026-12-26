@@ -1,6 +1,6 @@
 import { Sim, TIERS, UNLOCK, DIRS, campaignSpec } from './gen.js';
 import { load, dayTier } from './levels.js';
-import { Renderer, qmul, qaxis, qnorm, qrot, qslerp } from './render.js';
+import { Renderer, qrot } from './render.js';
 import { play, buzz, wakeAudio, setSound, setHaptics, canVibrate } from './audio.js';
 import { THEMES } from './themes.js';
 
@@ -15,8 +15,9 @@ const KEY = 'decube', fresh = () => ({
   day: { last: '', streak: 0, best: 0 }, free: { tier: 1, mode: 'classique', seed: 1, wins: {} },
   set: { sound: true, haptic: true, glass: 1, speed: 1, zen: false },
 });
-let S = fresh();
+let S = fresh(); const V = 2; // à augmenter quand la génération des niveaux change
 try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) { const f = fresh(); S = { ...f, ...d, set: { ...f.set, ...d.set }, day: { ...f.day, ...d.day }, free: { ...f.free, ...d.free } }; } } catch { /* sauvegarde illisible : on repart à neuf */ }
+if (S.v !== V) { S.runs = {}; S.v = V; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* stockage indisponible */ } };
 navigator.storage?.persist?.().catch(() => {});
 
@@ -29,17 +30,18 @@ let raf = 0, prev = 0, slow = 0, frames = 0; const tweens = new Set(), spin = { 
 function tween(ms, fn, done) { const t = { t: 0, ms, fn, done }; tweens.add(t); wake(); return t; }
 const wake = () => { if (!raf && !document.hidden) { prev = 0; raf = requestAnimationFrame(frame); } };
 function frame(now) {
-  raf = 0; const real = prev ? now - prev : 16.7, dt = Math.min(.05, real / 1000); prev = now;
-  if (real > 8 && real < 200) { frames++; slow += real; if (frames === 50) { if (slow / 50 > 21 && R.dprCap > 1.25) { R.dprCap = Math.max(1.25, Math.min(R.dprCap, devicePixelRatio) - .4); R.resize(); } frames = slow = 0; } }
-  let busy = false;
+  raf = 0; const real = prev ? now - prev : 16.7, dt = Math.min(.05, real / 1000);
+  // Si l'appareil peine, on baisse la résolution tout de suite
+  if (prev && real > 5 && real < 120) { frames++; slow += real; if (frames === 24) { if (slow / 24 > 19.5 && R.dprCap > 1) { R.dprCap = Math.max(1, Math.min(R.dprCap, devicePixelRatio) * .8); R.resize(); } frames = slow = 0; } }
+  prev = now; let busy = false;
   for (const t of [...tweens]) { t.t += dt * 1000; const k = Math.min(1, t.t / t.ms); t.fn(k, t.t / 1000); if (k >= 1) { tweens.delete(t); t.done?.(); } busy = true; }
-  if (!touching && (Math.abs(spin.x) > .02 || Math.abs(spin.y) > .02)) { turn(spin.x * dt, spin.y * dt); const f = Math.exp(-dt * 4.2); spin.x *= f; spin.y *= f; busy = true; }
-  if (screen === 'home' && !calm && !sheetOn) { turn(.32 * dt, 0); busy = true; }
+  if (!touching && (Math.abs(spin.x) > .02 || Math.abs(spin.y) > .02)) { turn(spin.x * dt, spin.y * dt); const f = Math.exp(-dt * 3.2); spin.x *= f; spin.y *= f; busy = true; }
+  if (screen === 'home' && !calm && !sheetOn && !touching && Math.abs(spin.x) < .4) { turn(.32 * dt, 0); busy = true; }
   if (R.step(dt)) busy = true;
   if (R.dirty) { R.draw(); busy = true; }
   if (busy) raf = requestAnimationFrame(frame); else prev = 0;
 }
-const turn = (x, y) => { R.q = qnorm(qmul(qmul(qaxis(0, 1, 0, x), qaxis(1, 0, 0, y)), R.q)); R.dirty = true; };
+const turn = (x, y) => R.aim(R.yaw + x, R.pitch + y);
 addEventListener('resize', () => { R.resize(); wake(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(raf); raf = 0; G && persist(); } else { R.dirty = true; lastTick = performance.now(); wake(); } });
 R.onrestore = () => { R.tileKey = []; R.up = false; R.drawBadges(); wake(); };
@@ -54,7 +56,7 @@ async function open(id, mode = 'classique', again = false) {
   const L = await load(id), old = !again && S.runs[slotOf(id)], keep = old && old.id === id && old.mode === mode ? old : null;
   const lv = id[0] === 'c' ? +id.slice(2) : 0;
   G = {
-    id, mode, L, lv, sim: new Sim(L, keep?.sim), max: mode === 'parfait' ? 1 : mode === 'zen' || S.set.zen || (lv && lv < 5) ? Infinity : 5,
+    id, mode, L, lv, sim: new Sim(L, keep?.sim), max: mode === 'parfait' ? 1 : mode === 'zen' || S.set.zen || lv === 1 ? Infinity : 5,
     miss: keep?.miss || 0, lost: keep?.lost || 0, helped: keep?.helped || false, over: false, armed: false,
     time: mode === 'chrono' ? keep?.time ?? Math.round(20 + L.arrows.length * [2.6, 2.4, 2.2, 2, 1.9][L.spec.tier]) : 0,
   };
@@ -86,7 +88,7 @@ function hud() {
   h.setAttribute('aria-label', G.max === Infinity ? 'Vies illimitées' : n + ' vies');
   $('#prog').style.transform = `scaleX(${G.sim.removed / G.sim.n})`;
   for (const [b, k] of [['#bHint', 'hint'], ['#bErase', 'erase'], ['#bWand', 'wand']]) { const e = $(b + ' em'); e.textContent = S[k] || '+'; e.className = S[k] ? '' : 'zero'; }
-  $('#bErase').classList.toggle('armed', G.armed); $('#tools').hidden = G.lv > 0 && G.lv < 4; clock();
+  $('#bErase').classList.toggle('armed', G.armed); $('#tools').hidden = G.lv === 1; clock();
 }
 function clock() { const c = $('#clock'); if (G.mode !== 'chrono') return void (c.textContent = ''); const s = Math.max(0, Math.ceil(G.time)); c.textContent = `${s / 60 | 0}:${String(s % 60).padStart(2, '0')}`; c.className = s <= 15 ? 'low' : ''; }
 setInterval(() => {
@@ -106,7 +108,7 @@ const cellPos = c => { const q = G.L.g.cells[c]; return [q.px, q.py, q.pz]; };
 
 function fly(i, r) {
   const p = G.poses[i], S1 = R.slots[i]; p.rev = !!r.rev; p.lift = 0;
-  const T = r.rev ? S1.b : S1.f, from = p.slide, { s0 } = R.span(i), total = T.edge - s0 + 9.5 + from, v = 8, a = 46, dur = (-v + Math.sqrt(v * v + 2 * a * (total - from))) / a;
+  const T = r.rev ? S1.b : S1.f, from = p.slide, { s0 } = R.span(i), total = T.edge - s0 + 9.5 + from, v = 13, a = 95, dur = (-v + Math.sqrt(v * v + 2 * a * (total - from))) / a;
   const seq = G.sim.seq(i, r.rev), last = seq[seq.length - 1], col = R.T.arrows[G.L.arrows[i].color]; let popped = false; const head0 = R.span(i).s1;
   run(i, dur * 1000, (q, k, t) => {
     q.slide = from + v * t + a * t * t / 2;
@@ -114,7 +116,7 @@ function fly(i, r) {
   }, q => { q.gone = true; R.pose(i); });
 }
 function bump(i, r) {
-  const d = r.steps ? R.dist(i, r.steps, r.rev) + .1 : .13, fwd = 55 + r.steps * 26, back = 260;
+  const d = r.steps ? R.dist(i, r.steps, r.rev) + .1 : .13, fwd = 45 + r.steps * 15, back = 190;
   run(i, fwd + back, (p, k, t) => { const ms = t * 1000; p.rev = !!r.rev; p.slide = ms < fwd ? d * (ms / fwd) ** 1.6 : d * (1 - ease.out(Math.min(1, (ms - fwd) / back))); }, p => { p.slide = 0; p.rev = false; R.pose(i); });
   flash(i); setTimeout(() => { if (G && !G.poses[r.by]?.gone) flash(r.by, R.T.gold, 420); }, fwd);
 }
@@ -135,20 +137,20 @@ function tap(i) {
   const now = performance.now(); combo = now - comboT < 1500 ? combo + 1 : 0; comboT = now;
   if (r.kind === 'park') {
     const d = R.dist(i, r.steps), boom = G.sim.park(i, r.steps);
-    run(i, 130 + r.steps * 38, (p, k) => { p.lift = 0; p.slide = d * ease.out(k); }, p => { p.slide = 0; p.off += r.steps; R.pose(i); });
+    run(i, 90 + r.steps * 22, (p, k) => { p.lift = 0; p.slide = d * ease.out(k); }, p => { p.slide = 0; p.off += r.steps; R.pose(i); });
     play('park'); buzz(8); badges(); if (boom >= 0) return explode(boom); return persist();
   }
   go(i, r, true);
 }
 function go(i, r, counts) {
-  const ev = G.sim.remove(i, counts); fly(i, r); play('go', combo); buzz(8);
+  R.preview(null); const ev = G.sim.remove(i, counts); fly(i, r); play('go', combo); buzz(8);
   for (const j of ev.thawed) freed(j, R.T.ice); if (ev.unlocked >= 0) freed(ev.unlocked, R.T.gold);
   badges(); hud();
   if (!G.sim.left) return win(); if (ev.boom >= 0) return explode(ev.boom); persist();
 }
 function freed(j, col) { const c = G.sim.cellsOf(j); for (const x of c) R.spark(cellPos(x), DIRS[G.L.g.cells[x].d], col, 4, 2.5, .8, .13); flash(j, col, 500); R.pose(j); play('free'); }
 function erase(i) {
-  G.armed = false; S.erase--; G.helped = true; const cells = G.sim.cellsOf(i), col = R.T.arrows[G.L.arrows[i].color], ev = G.sim.remove(i, false);
+  R.preview(null); G.armed = false; S.erase--; G.helped = true; const cells = G.sim.cellsOf(i), col = R.T.arrows[G.L.arrows[i].color], ev = G.sim.remove(i, false);
   run(i, 200, (p, k) => { p.thin = 1 - k; }, p => { p.gone = true; R.pose(i); }); for (const c of cells) R.spark(cellPos(c), DIRS[G.L.g.cells[c].d], col, 6, 3, 1, .17);
   play('free'); buzz(15); for (const j of ev.thawed) freed(j, R.T.ice); if (ev.unlocked >= 0) freed(ev.unlocked, R.T.gold);
   tip(''); badges(); hud(); if (!G.sim.left) win(); else persist();
@@ -167,12 +169,12 @@ function hint() {
   S.hint--; hud(); save(); play('hint');
   const c = G.sim.cellsOf(best), r = G.sim.test(best), g = G, p = G.poses[best]; face(DIRS[G.L.g.cells[r.rev ? c[0] : c[c.length - 1]].d]);
   R.preview({ i: best, steps: r.steps, rev: r.rev, ok: true });
-  tween(2200, k => { if (g !== G || p.gone || p.tw) return; p.lift = Math.abs(Math.sin(k * Math.PI * 4)); p.flashCol = R.T.good; p.flash = p.lift * .75; R.pose(best); }, () => { p.lift = p.flash = 0; if (g === G && !p.gone && !p.tw) { R.pose(best); R.preview(null); } });
+  tween(2200, k => { if (g !== G || p.gone || p.tw) return; p.lift = Math.abs(Math.sin(k * Math.PI * 4)); p.flashCol = R.T.good; p.flash = p.lift * .75; R.pose(best); }, () => { p.lift = p.flash = 0; if (g !== G) return; if (!p.gone && !p.tw) R.pose(best); if (!hold?.long) R.preview(null); });
 }
 function face(n) { // tourne le cube pour montrer cette face
-  const m = qrot(R.q, n), to = [.28, .34, .9], l = Math.hypot(...to), T = to.map(v => v / l), d = m[0] * T[0] + m[1] * T[1] + m[2] * T[2]; if (d > .8) return;
-  let ax = [m[1] * T[2] - m[2] * T[1], m[2] * T[0] - m[0] * T[2], m[0] * T[1] - m[1] * T[0]], s = Math.hypot(...ax); if (s < .01) { ax = [0, 1, 0]; s = 1; }
-  const a = R.q, b = qnorm(qmul(qaxis(ax[0] / s, ax[1] / s, ax[2] / s, Math.acos(Math.max(-1, d))), a)); spin.x = spin.y = 0; tween(420, k => { R.q = qslerp(a, b, ease.io(k)); R.dirty = true; });
+  if (qrot(R.q, n)[2] > .75) return; const y0 = R.yaw, p0 = R.pitch;
+  let y1 = y0, p1 = .42; if (n[1]) p1 = n[1] * 1.15; else { y1 = -Math.atan2(n[0], n[2]) - .3; y1 += Math.round((y0 - y1) / (2 * Math.PI)) * 2 * Math.PI; }
+  spin.x = spin.y = 0; tween(320, k => { const e = ease.io(k); R.aim(y0 + (y1 - y0) * e, p0 + (p1 - p0) * e); });
 }
 
 /* ---------- Fins de partie ---------- */
@@ -203,28 +205,28 @@ function win() {
   setTimeout(() => {
     if (g !== G) return; play('win'); buzz([20, 40, 20, 40, 60]); spin.x = 2.4;
     if (!calm) { const c = R.center, cs = R.T.arrows; for (let k = 0; k < 120; k++) { const u = [0, 1, 2].map(() => Math.random() * 2 - 1); R.spark(c.map((v, j) => v + u[j] * R.radius * .5), u, cs[k % cs.length], 1, R.radius * 2.6, 2, .3); } }
-    tween(calm ? 200 : 900, k => { if (g === G) { R.burst = ease.out(k); R.dirty = true; } });
-  }, 330);
+    tween(calm ? 200 : 650, k => { if (g === G) { R.burst = ease.out(k); R.dirty = true; } });
+  }, 170);
   setTimeout(() => {
     if (g !== G) return;
     const say = G.id[0] === 'j' ? `Série : ${S.day.streak} jour${S.day.streak > 1 ? 's' : ''}` : stars === 3 ? 'Aucune erreur' : G.miss ? `${G.miss} erreur${G.miss > 1 ? 's' : ''}` : 'Avec un coup de main';
     sheet(`<div class="mid"><h2>Cube vidé</h2><p>${say}</p><div class="stars">${[1, 2, 3].map(k => svg('star', k <= stars ? 'on' : '')).join('')}</div><div class="gain">${svg('coin')}<b>+${coins}</b></div>${extra ? `<p>${extra}</p>` : ''}<button class="cta" id="nx">${label}</button>${label === 'Accueil' ? '' : '<button class="sub" id="toHome">Accueil</button>'}</div>`, { lock: true });
     play('coin'); on('#toHome', home); on('#nx', async () => { if (!next) return home(); closeSheet(); const m = G.mode; await open(next, G.lv ? 'classique' : m); enter(); });
-  }, 1150);
+  }, 760);
 }
 
 /* ---------- Navigation ---------- */
 function show(n) { screen = n; $$('.screen').forEach(e => e.classList.toggle('on', e.id === n)); }
 function enter() {
   show('game'); hud(); combo = 0; lastTick = performance.now(); R.shift = -.02; spin.x = spin.y = 0; const g = G, L = G.L;
-  R.q = qnorm(qmul(qaxis(1, 0, 0, .5), qaxis(0, 1, 0, -.65))); const q0 = R.q;
-  tween(calm ? 1 : 720, k => { if (g !== G) return; R.scale = .55 + .45 * ease.back(k); R.rise = Math.max(0, Math.min(1, (k - .15) / .5)); if (!touching) R.q = qnorm(qmul(q0, qaxis(0, 1, 0, -1.5 * (1 - ease.out(k))))); R.dirty = true; }, () => { R.scale = R.rise = 1; });
+  R.aim(-.65, .5); let free = false;
+  tween(calm ? 1 : 460, k => { if (g !== G) return; R.scale = .55 + .45 * ease.back(k); R.rise = Math.max(0, Math.min(1, (k - .15) / .5)); if (touching) free = true; if (!free) R.aim(-.65 - 1.1 * (1 - ease.out(k)), .5); R.dirty = true; }, () => { R.scale = R.rise = 1; });
   tip(''); if (G.lv) load('c:' + (G.lv + 1));
   if (L.spec.intro && !S.seen.includes(L.spec.intro)) setTimeout(() => g === G && screen === 'game' && intro(L.spec.intro), 650); else tutorial('start');
 }
 async function start(id, mode) { closeSheet(); await open(id, mode); enter(); }
 async function home() {
-  closeSheet(); persist(); show('home'); tip(''); spin.x = spin.y = 0; refresh(); await open('c:' + S.lv); if (screen !== 'home') return; R.shift = .1; R.zoom = .86; R.dirty = true; wake();
+  closeSheet(); persist(); show('home'); tip(''); spin.x = spin.y = 0; refresh(); await open('c:' + S.lv); if (screen !== 'home') return; R.shift = R.w > R.h ? -.05 : .08; R.zoom = R.w > R.h ? .85 : .92; R.aim(R.yaw, .5); R.dirty = true; wake();
 }
 function refresh() {
   $$('[data-coins]').forEach(e => { e.textContent = S.coins; }); $('#playSub').textContent = `Niveau ${S.lv}, ${TIERS[campaignSpec(S.lv).tier].toLowerCase()}`; $('#play span').textContent = S.runs.c?.id === 'c:' + S.lv && S.runs.c.sim.removed ? 'Reprendre' : 'Jouer'; $('#dayDot').hidden = S.day.last === today();
@@ -254,7 +256,7 @@ const PANELS = {
       <h3>Gestes</h3><p style="margin:0">Glisse pour tourner, pince pour zoomer, glisse à deux doigts pour déplacer. Garde le doigt sur une flèche pour voir son trajet sans la lancer.</p>
       ${inApp ? '' : `<h3>Installer sur le téléphone</h3><p style="margin:0">${ios ? 'Dans Safari : bouton Partager, puis « Sur l\'écran d\'accueil ». Le jeu marche ensuite sans réseau.' : 'Menu du navigateur, puis « Installer l\'application ». Le jeu marche ensuite sans réseau.'}</p>${installEv ? '<button class="sub" id="inst">Installer Décube</button>' : ''}`}
       ${screen === 'game' ? '<button class="sub" id="again">Recommencer ce cube</button>' : ''}`);
-    on('[role=switch]', e => { const k = e.dataset.k; t[k] = !t[k]; e.setAttribute('aria-checked', t[k]); applySet(); save(); play('tap'); if (k === 'zen' && G && !G.over && G.mode === 'classique') { G.max = t.zen || (G.lv && G.lv < 5) ? Infinity : 5; if (G.max !== Infinity) G.lost = Math.min(G.lost, 4); if (screen === 'game') hud(); } });
+    on('[role=switch]', e => { const k = e.dataset.k; t[k] = !t[k]; e.setAttribute('aria-checked', t[k]); applySet(); save(); play('tap'); if (k === 'zen' && G && !G.over && G.mode === 'classique') { G.max = t.zen || G.lv === 1 ? Infinity : 5; if (G.max !== Infinity) G.lost = Math.min(G.lost, 4); if (screen === 'game') hud(); } });
     onSeg('sGlass', v => { t.glass = +v; applySet(); save(); }); onSeg('sSpeed', v => { t.speed = +v; save(); }); on('#again', restart); on('#inst', () => installEv?.prompt());
   },
   daily() {
@@ -304,31 +306,29 @@ function intro(k) { S.seen.push(k); save(); const [t, p, d] = INTRO[k]; sheet(`<
 function tutorial(ev, kind) {
   if (!G.lv || G.lv > 4) return;
   if (G.lv === 1) { if (ev === 'start') tip('Touche une flèche pour la faire sortir'); else if (kind === 'blocked') tip('Quelque chose la bloque, essaie une autre'); else if (G.sim.removed === 1) tip('Glisse le doigt pour tourner le cube'); else if (G.sim.removed === 4) tip(''); }
-  else if (G.lv === 2 && ev === 'start') tip('Une flèche bloquée doit attendre son tour', 4500);
   else if (G.lv === 3 && ev === 'start') tip('Garde le doigt sur une flèche pour voir son trajet', 5000);
-  else if (G.lv === 4 && ev === 'start') tip('Pince pour zoomer. À partir du prochain niveau, tu as 5 vies', 5000);
 }
 
 /* ---------- Gestes ---------- */
 const cv = $('#gl'), P = new Map(); let hold = null, holdT, moved = false, last = null, vt = 0;
-const speed = () => [2.6, 4, 5.8][S.set.speed] / Math.min(R.w, R.h);
+const speed = () => [.006, .0095, .014][S.set.speed];
 function grab(i) { drop(); if (i < 0) return; hold = { i, g: G }; const p = G.poses[i]; if (!p.tw) { p.lift = 1; R.pose(i); wake(); } holdT = setTimeout(() => { if (!hold || moved) return; hold.long = true; const r = G.sim.probe(i), s = G.sim.st[i]; const q = r.kind === 'blocked' && G.L.arrows[i].two ? G.sim.test(i) : r; const good = q.kind !== 'blocked' && !s.locked && !(s.ice > 0); R.preview({ i, steps: q.steps, rev: q.rev, ok: q.kind === 'exit' && good }); if (q.kind === 'blocked') flash(q.by, R.T.gold, 900); buzz(6); wake(); }, 330); }
 function drop() { clearTimeout(holdT); if (!hold) return; const { i, g, long } = hold; hold = null; if (g !== G) return; const p = G.poses[i]; p.lift = 0; if (!p.gone && !p.tw) R.pose(i); if (long) R.preview(null); wake(); }
 cv.addEventListener('pointerdown', e => {
-  wakeAudio(); if (sheetOn || screen !== 'game' || !G) return; try { cv.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
+  wakeAudio(); if (sheetOn || !G) return; try { cv.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
   P.set(e.pointerId, [e.clientX, e.clientY]); touching = true; spin.x = spin.y = 0;
-  if (P.size === 1) { moved = false; last = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; vt = performance.now(); if (!G.over) grab(R.pick(e.clientX, e.clientY, G.sim.occ)); } else { moved = true; drop(); }
+  if (P.size === 1) { moved = false; last = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; vt = performance.now(); if (!G.over && screen === 'game') grab(R.pick(e.clientX, e.clientY, G.sim.occ)); } else { moved = true; drop(); }
 });
 cv.addEventListener('pointermove', e => {
   const o = P.get(e.pointerId); if (!o) return; const n = [e.clientX, e.clientY];
   if (P.size === 1) {
-    if (!moved && Math.hypot(n[0] - last.x0, n[1] - last.y0) > 10) { moved = true; drop(); last.x = n[0]; last.y = n[1]; }
+    if (!moved && Math.hypot(n[0] - last.x0, n[1] - last.y0) > 7) { moved = true; drop(); last.x = n[0]; last.y = n[1]; }
     if (moved) {
       const k = speed(), dx = (n[0] - last.x) * k, dy = (n[1] - last.y) * k, t = performance.now(), dt = Math.max(4, t - vt) / 1000; vt = t; turn(dx, dy);
       spin.x = spin.x * .6 + dx / dt * .4; spin.y = spin.y * .6 + dy / dt * .4; last.x = n[0]; last.y = n[1]; wake();
       if (G.lv === 1 && G.sim.removed) tip('');
     }
-  } else if (P.size === 2) {
+  } else if (P.size === 2 && screen === 'game') {
     const other = [...P.entries()].find(([id]) => id !== e.pointerId)[1], d0 = Math.hypot(o[0] - other[0], o[1] - other[1]), d1 = Math.hypot(n[0] - other[0], n[1] - other[1]);
     zoom(d1 / Math.max(20, d0)); const u = R.camZ / R.f * 2 / R.h; R.pan[0] += (n[0] - o[0]) / 2 * u; R.pan[1] -= (n[1] - o[1]) / 2 * u; const m = R.radius; R.pan = R.pan.map(v => Math.max(-m, Math.min(m, v))); R.dirty = true; wake();
   }
@@ -337,17 +337,17 @@ cv.addEventListener('pointermove', e => {
 const zoom = k => { R.zoom = Math.max(.7, Math.min(3.2, R.zoom * k)); if (R.zoom <= 1.02) R.pan = R.pan.map(v => v * .85); R.dirty = true; wake(); };
 function up(e) {
   if (!P.delete(e.pointerId)) return; if (P.size) { const [a] = P.values(); last = { x: a[0], y: a[1], x0: a[0], y0: a[1] }; return; }
-  touching = false; if (performance.now() - vt > 90) spin.x = spin.y = 0; const m = Math.hypot(spin.x, spin.y); if (m > 9) { spin.x *= 9 / m; spin.y *= 9 / m; }
+  touching = false; if (performance.now() - vt > 90) spin.x = spin.y = 0; const m = Math.hypot(spin.x, spin.y); if (m > 12) { spin.x *= 12 / m; spin.y *= 12 / m; }
   const h = hold; drop(); if (h && !moved && !h.long && e.type === 'pointerup' && h.g === G) tap(h.i); wake();
 }
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-cv.addEventListener('wheel', e => { e.preventDefault(); if (screen === 'game') zoom(Math.exp(-e.deltaY * .0016)); }, { passive: false });
+cv.addEventListener('wheel', e => { e.preventDefault(); if (sheetOn) return; if (e.ctrlKey) { if (screen === 'game') zoom(Math.exp(-e.deltaY * .01)); } else { const c = v => Math.max(-60, Math.min(60, v)); spin.x = spin.y = 0; turn(-c(e.deltaX) * .006, -c(e.deltaY) * .006); wake(); } }, { passive: false });
 for (const n of ['gesturestart', 'gesturechange', 'contextmenu', 'dblclick']) document.addEventListener(n, e => e.preventDefault());
 document.addEventListener('pointerdown', wakeAudio, { capture: true });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (sheetOn && !locked) closeSheet(); else if (screen === 'game' && !sheetOn) home(); } if (screen === 'game' && !sheetOn && e.key.startsWith('Arrow')) { spin.x = { ArrowLeft: -3, ArrowRight: 3 }[e.key] || 0; spin.y = { ArrowUp: -3, ArrowDown: 3 }[e.key] || 0; wake(); } });
 
 /* ---------- Démarrage ---------- */
-function applySet() { setSound(S.set.sound); setHaptics(S.set.haptic); R.glassAlpha = [.985, .84, .6][S.set.glass]; R.dirty = true; wake(); }
+function applySet() { setSound(S.set.sound); setHaptics(S.set.haptic); R.glassAlpha = [1, .93, .7][S.set.glass]; R.dirty = true; wake(); }
 function applyTheme() {
   const t = THEMES.find(x => x.id === S.theme) || THEMES[0], r = document.documentElement.style;['--ink', '--paper', '--acc', '--on', '--soft'].forEach((k, i) => r.setProperty(k, t.ui[i])); r.setProperty('--bg', t.gl.bgB);
   document.querySelector('meta[name=theme-color]').content = t.gl.bgB; R.setTheme(t); wake();
