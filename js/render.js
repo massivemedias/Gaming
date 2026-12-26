@@ -3,9 +3,16 @@
 import { DIRS, opp } from './gen.js';
 
 const PV = 7;                       // sommets par tranche de ruban
-const W = .172, HW = .365, HL = .49; // demi-largeur du corps, de la pointe, longueur de la pointe
+// Styles de flèche : demi-largeur du corps, de la pointe, longueur de la pointe, relief, matière
+export const SKINS = {
+  classique: { nom: 'Classique', w: .172, hw: .365, hl: .49, h: .17, k: 0 }, fine: { nom: 'Fine', w: .1, hw: .27, hl: .42, h: .12, k: 0 },
+  ruban: { nom: 'Ruban', w: .205, hw: .39, hl: .46, h: .075, k: 1 }, raye: { nom: 'Rayée', w: .175, hw: .37, hl: .48, h: .17, k: 2 },
+  bois: { nom: 'Bois', w: .18, hw: .375, hl: .49, h: .14, k: 4 }, perles: { nom: 'Perles', w: .165, hw: .35, hl: .46, h: .19, k: 5 },
+  neon: { nom: 'Néon', w: .125, hw: .31, hl: .44, h: .12, k: 3 }, tricot: { nom: 'Tricot', w: .19, hw: .38, hl: .48, h: .16, k: 7 },
+  chrome: { nom: 'Chrome', w: .165, hw: .36, hl: .49, h: .18, k: 6 }, cristal: { nom: 'Cristal', w: .175, hw: .37, hl: .5, h: .2, k: 8 },
+};
 const TAIL = .3, TIP = .42;
-const V = 28;                       // octets par sommet
+const V = 32;                       // octets par sommet
 
 /* ---------- Petite algèbre ---------- */
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -96,19 +103,30 @@ vec3 view(vec3 p){return rot((p-uC)*uS)+vec3(uCam.xy,-uCam.z);}
 vec4 proj(vec3 v){return vec4(v.x*uP.x,v.y*uP.y,v.z*uP.z+uP.w,-v.z);}`;
 
 const ARROW_V = `${HEAD}${XF}
-layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec4 aS; layout(location=3) in float aW; layout(location=4) in vec4 aCol;
-uniform float uRise; out vec3 vN; out vec3 vV; out vec4 vC; out float vH;
+layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec4 aS; layout(location=3) in float aW; layout(location=4) in vec4 aCol; layout(location=5) in float aL;
+uniform float uRise; uniform vec2 uK; out vec3 vN; out vec3 vV; out vec3 vT; out vec4 vC; out float vH; out float vL; out float vX;
 const vec2 PR[7]=vec2[7](vec2(1.,0.),vec2(.97,.62),vec2(.74,.93),vec2(0.,1.),vec2(-.74,.93),vec2(-.97,.62),vec2(-1.,0.));
 const vec2 PN[7]=vec2[7](vec2(1.,.0),vec2(.88,.47),vec2(.34,.94),vec2(0.,1.),vec2(-.34,.94),vec2(-.88,.47),vec2(-1.,.0));
-void main(){ int i=gl_VertexID%7; float h=.17*uRise*min(1.,.4+aW/.172*.6)*min(1.,aW/.02);
+void main(){ int i=gl_VertexID%7; float h=uK.y*uRise*min(1.,.4+aW/uK.x*.6)*min(1.,aW/.02);
  vec3 p=aP+aS.xyz*PR[i].x*aW+aN.xyz*(PR[i].y*h+.004);
- vN=rot(normalize(aS.xyz*PN[i].x+aN.xyz*PN[i].y)); vV=view(p); vC=aCol; vH=PR[i].y; gl_Position=proj(vV);}`;
+ vN=rot(normalize(aS.xyz*PN[i].x+aN.xyz*PN[i].y)); vT=rot(cross(aS.xyz,aN.xyz)); vV=view(p); vC=aCol; vH=PR[i].y; vL=aL; vX=PR[i].x*aW/uK.x; gl_Position=proj(vV);}`;
 const ENV = `float box(vec3 r){ vec3 q=r/max(r.y,.001); float b=smoothstep(.95,.55,abs(q.x+.35))*smoothstep(.95,.5,abs(q.z-.55)); return r.y>0.?b:0.; }
 vec3 lit(vec3 base,vec3 n,vec3 v,float gloss,vec3 shade){ float up=n.y*.5+.5, k=max(dot(n,normalize(vec3(-.55,.62,.62))),0.), side=max(dot(n,normalize(vec3(.9,.1,.3))),0.);
  vec3 c=base*mix(shade,vec3(1.),clamp(.12+.38*up+.62*k+.12*side,0.,1.)); vec3 r=reflect(-v,n); float fr=.25+.75*pow(1.-max(dot(n,v),0.),4.);
  return c+(box(r)*.75+max(r.y,0.)*.12)*gloss*fr; }`;
-const ARROW_F = `${HEAD} in vec3 vN; in vec3 vV; in vec4 vC; in float vH; out vec4 o; uniform float uGloss; ${ENV}
-void main(){ vec3 n=normalize(vN), v=normalize(-vV); vec3 c=vC.rgb; o=vec4(lit(c,n,v,uGloss*1.7,vec3(.42,.42,.5))*mix(.7,1.,smoothstep(0.,.7,vH)),1.);}`;
+const ARROW_F = `${HEAD} in vec3 vN; in vec3 vV; in vec3 vT; in vec4 vC; in float vH; in float vL; in float vX; out vec4 o; uniform float uGloss; uniform float uSkin; ${ENV}
+float hs(vec2 p){ return fract(sin(dot(p,vec2(12.99,78.23)))*43758.5); }
+float ns(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hs(i),hs(i+vec2(1.,0.)),f.x),mix(hs(i+vec2(0.,1.)),hs(i+vec2(1.,1.)),f.x),f.y); }
+void main(){ vec3 n=normalize(vN), v=normalize(-vV), c=vC.rgb; float ax=abs(vX), g=uGloss*1.7, dk=1.; int k=int(uSkin+.5);
+ if(k==1){ float w=fwidth(vX); float e=smoothstep(.6-w,.6+w,ax)*(1.-smoothstep(.8-w,.8+w,ax)); c=mix(c,mix(c,vec3(1.),.65),e); }
+ else if(k==2){ float u=vL*2.1+vX*.24, w=fwidth(u), f=abs(fract(u)-.5); float b=smoothstep(.25-w,.25+w,f); c=mix(c,mix(c,vec3(1.),.74),mix(.5,b,1.-smoothstep(.35,.7,w))); }
+ else if(k==3){ float q=1.-smoothstep(.12,.62,ax); vec3 e=c*(.82+.3*vH)+q*(1.05-c)*.85; o=vec4(e,1.); return; }
+ else if(k==4){ float a=1.-smoothstep(1.,2.4,fwidth(vX*9.)), id=dot(c,vec3(3.1,5.3,7.7)); float r=.5+.5*sin((vX*1.5+ns(vec2(vL*.8,id))*1.5+ns(vec2(vL*2.1,id+5.))*.3)*7.); c=mix(c,vec3(.74,.47,.27),.42)*1.14; dk=1.08-a*(.52*smoothstep(.3,1.,r)+.36*ns(vec2(vL*.7,vX*10.+id))); g*=.6; }
+ else if(k==5){ float u=vL*2.7, w=fwidth(u), p=fract(u)-.5, a=1.-smoothstep(.3,.7,w); n=normalize(n+normalize(vT)*p*2.3*a); dk=1.-.5*a*smoothstep(.3,.5,abs(p)); g*=1.5; }
+ else if(k==6){ vec3 r=reflect(-v,n); float s=smoothstep(-.35,.15,r.y)*.55+smoothstep(.2,.75,r.y)*.6; s*=1.-.55*smoothstep(.0,.12,r.y)*(1.-smoothstep(.12,.34,r.y)); vec3 m=mix(c,vec3(1.),.22); o=vec4(m*(.28+s)+box(r)*.5+pow(1.-max(dot(n,v),0.),4.)*.25,1.); return; }
+ else if(k==7){ float u=vL*3.4+ax*1.05, w=fwidth(u), a=1.-smoothstep(.35,.8,w), f=abs(fract(u)-.5)*2.; dk=1.-a*(.42*(1.-smoothstep(.0,.55,1.-f))+.3*(1.-smoothstep(.04,.2,ax))); g*=.12; }
+ else if(k==8){ n=normalize(floor(n*2.2+.5)+n*.35); float f=pow(1.-max(dot(normalize(vN),v),0.),2.); c=mix(c,mix(c,vec3(1.),.55),f); g*=2.2; dk=.92+.16*step(.5,fract(vL*1.3+vX*.5)); }
+ o=vec4(lit(c,n,v,g,vec3(.42,.42,.5))*mix(.7,1.,smoothstep(0.,.7,vH))*dk,1.);}`;
 
 const SHADOW_V = `${HEAD}${XF}
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec4 aS; layout(location=3) in float aW; layout(location=4) in vec4 aCol;
@@ -160,7 +178,7 @@ export const GEMS = [['Quartz rose', ['#ff9fc0', '#e8558c', '#ffd9e6']], ['Émer
 /* ---------- Moteur ---------- */
 export class Renderer {
   constructor(canvas) {
-    this.cv = canvas; this.dprCap = 2; this.lost = false;
+    this.cv = canvas; this.dprCap = 2; this.K = SKINS.classique; this.lost = false;
     this.aim(-.65, .5);
     this.zoom = 1; this.pan = [0, 0]; this.scale = 1; this.rise = 1; this.burst = 0; this.shift = 0; this.pulse = 0; this.glassAlpha = .8;
     this.parts = []; this.level = null; this.badges = [];
@@ -201,7 +219,7 @@ export class Renderer {
     const attr = (i, n, type, norm, stride, off, div) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, type, norm, stride, off); if (div) gl.vertexAttribDivisor(i, 1); };
     const F = gl.FLOAT, B = gl.BYTE, U = gl.UNSIGNED_BYTE, bind = k => { gl.bindVertexArray(this.va[k]); gl.bindBuffer(gl.ARRAY_BUFFER, this.b[k]); };
     for (const [va, vb, ix] of [['arrow', 'arrow', 'idx'], ['shade', 'arrow', 'idxS'], ['live', 'live', 'idx'], ['liveShade', 'live', 'idxS']]) {
-      gl.bindVertexArray(this.va[va]); gl.bindBuffer(gl.ARRAY_BUFFER, this.b[vb]); attr(0, 3, F, false, V, 0); attr(1, 4, B, true, V, 12); attr(2, 4, B, true, V, 16); attr(3, 1, F, false, V, 20); attr(4, 4, U, true, V, 24);
+      gl.bindVertexArray(this.va[va]); gl.bindBuffer(gl.ARRAY_BUFFER, this.b[vb]); attr(0, 3, F, false, V, 0); attr(1, 4, B, true, V, 12); attr(2, 4, B, true, V, 16); attr(3, 1, F, false, V, 20); attr(4, 4, U, true, V, 24); attr(5, 1, F, false, V, 28);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.b[ix]);
     }
     bind('glass'); [3, 3, 2, 4, 3, 4].reduce((o, n, i) => (attr(i, n, F, false, 76, o), o + n * 4), 0);
@@ -219,6 +237,7 @@ export class Renderer {
     if (!force && this.cv.width === W2 && this.cv.height === H2) return;
     this.cv.width = W2; this.cv.height = H2; this.w = w; this.h = h; this.gl.viewport(0, 0, W2, H2); this.dirty = true;
   }
+  setSkin(id) { const K = SKINS[id] || SKINS.classique; if (K === this.K) return; this.K = K; if (this.level) { const b = this.burst; this.setLevel(this.level, this.poses); this.burst = b; } }
   setTheme(t) {
     this.T = Object.fromEntries(Object.entries(t.gl).map(([k, v]) => [k, Array.isArray(v) ? v.map(hex) : typeof v === 'string' ? hex(v) : v]));
     this.tiles.clear(); this.drawBadges();
@@ -305,11 +324,11 @@ export class Renderer {
         if (n >= S.cap) return; trackAt(T, s, tmp); w *= wide;
         const v0 = (B0 + n) * PV * V; f32[v0 / 4] = tmp[0]; f32[v0 / 4 + 1] = tmp[1]; f32[v0 / 4 + 2] = tmp[2];
         for (let k = 0; k < 3; k++) { i8[v0 + 12 + k] = tmp[3 + k] * 127; i8[v0 + 16 + k] = tmp[6 + k] * 127; }
-        f32[v0 / 4 + 5] = w; u8[v0 + 24] = R; u8[v0 + 25] = G; u8[v0 + 26] = B; u8[v0 + 27] = al;
-        for (let p = 1; p < PV; p++) f32.copyWithin(v0 / 4 + p * 7, v0 / 4, v0 / 4 + 7);
+        f32[v0 / 4 + 5] = w; f32[v0 / 4 + 7] = s - s0; u8[v0 + 24] = R; u8[v0 + 25] = G; u8[v0 + 26] = B; u8[v0 + 27] = al;
+        for (let p = 1; p < PV; p++) f32.copyWithin(v0 / 4 + p * 8, v0 / 4, v0 / 4 + 8);
         n++;
       };
-      const w0 = o.w || W, hw = o.w ? w0 * 2.6 : HW, hl = o.w ? .3 : HL;
+      const K = this.K, w0 = o.w || K.w, hw = o.w ? w0 * 2.6 : K.hw, hl = o.w ? .3 : K.hl;
       const headUp = [[0, 0], [0, .02], [.02, .055], [.06, .085], [hl - .05, hw - .02], [hl - .01, hw], [hl + .03, hw - .06], [hl + .035, w0]];
       let from;
       if (two) { for (const [d, w] of headUp) emit(s0 + d, w); from = s0 + hl + .04; }
@@ -420,7 +439,7 @@ export class Renderer {
     let u;
     gl.disable(gl.BLEND);
     // flèches
-    const runs = this.pack(); use(this.P.arrow); if (this.rise > .01) this.ribbons('arrow', 'live', this.per, runs);
+    const runs = this.pack(); u = use(this.P.arrow); gl.uniform2f(u.uK, this.K.w, this.K.h); gl.uniform1f(u.uSkin, this.K.k); if (this.rise > .01) this.ribbons('arrow', 'live', this.per, runs);
     // fond, derrière tout le reste
     gl.depthMask(false); gl.bindVertexArray(this.va.bg); u = use(this.P.bg); gl.uniform3fv(u.uA, T.bgA); gl.uniform3fv(u.uB, T.bgB); gl.uniform1f(u.uAsp, this.asp);
     const sc = this.f / cam[2]; gl.uniform4f(u.uBlob, cam[0] * sc, (cam[1] - this.radius * 1.25) * sc, this.radius * .95 * sc * this.scale, T.blob * this.scale * (1 - this.burst)); gl.drawArrays(gl.TRIANGLES, 0, 3);

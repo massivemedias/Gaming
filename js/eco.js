@@ -2,7 +2,7 @@
 import { GEMS } from './render.js';
 
 export const fresh = () => ({
-  v: 3, t: 0, lv: 1, stars: {}, coins: 300, hint: 5, erase: 3, wand: 3, theme: 'brume', owned: ['brume', 'encre', 'contraste'], runs: {}, seen: [],
+  v: 3, t: 0, lv: 1, stars: {}, coins: 300, hint: 5, erase: 3, wand: 3, theme: 'retro', owned: ['retro', 'retronuit', 'brume', 'encre', 'contraste'], skin: 'classique', skins: ['classique', 'fine'], paid: [], pal: 1, runs: {}, seen: [],
   day: { last: '', streak: 0, best: 0 }, free: { tier: 1, mode: 'classique', seed: 1, wins: {} },
   h: { n: 5, t: 0, gift: '', left: 3 }, serie: { n: 0, best: 0, top: 0 }, col: { set: 0, n: 0, got: [] }, pass: { m: '', p: 0, got: [] }, tro: 0,
   set: { sound: true, haptic: true, glass: 1, speed: 1, zen: false },
@@ -54,6 +54,15 @@ export function passNow(S) { const m = today().slice(0, 7); if (S.pass.m !== m) 
 export const passReady = S => PASS.findIndex(([k], i) => passNow(S).p >= k && !S.pass.got.includes(i));
 export function passClaim(S, i) { give(S, PASS[i][1]); S.pass.got.push(i); }
 
+/* ---------- Tous les 30 niveaux : un thème et un style de flèches ---------- */
+export const GIFTS = [['terrazzo', 'ruban'], ['jungle', 'raye'], ['desert', 'bois'], ['arcade', 'perles'], ['glacier', 'neon'], ['braise', 'tricot'], ['faience', 'chrome'], ['ornoir', 'cristal']];
+export const nextGift = S => { for (let l = 30; ; l += 30) if (!S.paid.includes(l)) return l; };
+export function gift(S, l) { // renvoie ce qui vient d'être gagné, ou null
+  if (l % 30 || S.paid.includes(l)) return null; S.paid.push(l); const g = GIFTS[l / 30 - 1];
+  if (!g) { const r = { coins: 1500, hint: 3, erase: 2, wand: 2 }; give(S, r); return { r }; }
+  if (!S.owned.includes(g[0])) S.owned.push(g[0]); if (!S.skins.includes(g[1])) S.skins.push(g[1]); return { theme: g[0], skin: g[1] };
+}
+
 /* ---------- Ligue ---------- */
 export const RANKS = [[0, 'Bronze', '#b0703c'], [80, 'Argent', '#8d9aa8'], [220, 'Or', '#e09a00'], [450, 'Platine', '#2fa6a0'], [800, 'Diamant', '#3f7de0'], [1300, 'Maître', '#8a45d6'], [2000, 'Légende', '#d8344c']];
 export const rank = n => { let i = 0; RANKS.forEach((r, k) => { if (n >= r[0]) i = k; }); return { i, name: RANKS[i][1], col: RANKS[i][2], from: RANKS[i][0], next: RANKS[i + 1]?.[0] }; };
@@ -64,12 +73,14 @@ export const COINS = [80, 80, 120, 180, 260], PASSPT = [1, 1, 2, 3, 5], TROPH = 
 export function upgrade(d) {
   const f = fresh(); if (!d) return f; const S = { ...f, ...d };
   for (const k of ['set', 'day', 'free', 'h', 'serie', 'col', 'pass']) S[k] = { ...f[k], ...d[k] };
+  // Palette rétro : offerte à tous, et mise d'office à qui n'avait jamais changé de couleurs
+  if (!d.pal) { S.owned = [...new Set(['retro', 'retronuit', ...S.owned])]; if (S.theme === 'brume') S.theme = 'retro'; S.pal = 1; }
   if ((d.v || 0) < 3) { S.runs = {}; S.coins = (d.coins || 0) + 300; S.v = 3; } return S;
 }
 export function merge(a, b) { // garde le meilleur des deux, sans rien additionner
   const base = b.lv > a.lv || (b.lv === a.lv && b.t > a.t) ? b : a, o = base === a ? b : a, S = structuredClone(base);
   for (const [l, n] of Object.entries(o.stars)) S.stars[l] = Math.max(S.stars[l] || 0, n);
-  S.owned = [...new Set([...a.owned, ...b.owned])]; S.seen = [...new Set([...a.seen, ...b.seen])];
+  for (const k of ['owned', 'skins', 'paid']) S[k] = [...new Set([...a[k], ...b[k]])]; S.seen = [...new Set([...a.seen, ...b.seen])];
   for (const k of ['coins', 'hint', 'erase', 'wand', 'tro']) S[k] = Math.max(a[k], b[k]);
   if (o.pass.m === S.pass.m) { S.pass.p = Math.max(a.pass.p, b.pass.p); S.pass.got = [...new Set([...a.pass.got, ...b.pass.got])]; }
   if (o.col.set > S.col.set || (o.col.set === S.col.set && o.col.n > S.col.n)) S.col = structuredClone(o.col);

@@ -1,6 +1,6 @@
 import { Sim, TIERS, UNLOCK, DIRS } from './gen.js';
 import { load, dayTier, lvTier } from './levels.js';
-import { Renderer, GEMS, qrot, qmul, qnorm, qaxis } from './render.js';
+import { Renderer, GEMS, SKINS, qrot, qmul, qnorm, qaxis } from './render.js';
 import { play, buzz, wakeAudio, setSound, setHaptics, canVibrate } from './audio.js';
 import { THEMES } from './themes.js';
 import * as E from './eco.js';
@@ -226,14 +226,14 @@ async function restart() { const { id, mode } = G; delete S.runs[slotOf(id)]; st
 
 function win() {
   const g = G, L = G.L, tier = L.spec.tier; G.over = true; R.preview(null); tip(''); delete S.runs[slotOf(G.id)];
-  const stars = Math.max(1, G.conts ? 1 : 3 - G.miss), old = G.lv && S.stars[G.lv]; let coins = E.COINS[tier], next, name, chips = [], bonus = null;
+  const stars = Math.max(1, G.conts ? 1 : 3 - G.miss), old = G.lv && S.stars[G.lv]; let coins = E.COINS[tier], next, name, chips = [], bonus = null, present = null;
   const loot = () => { // cristaux, pass et trophées
     S.col.n += G.gems; E.passNow(S).p += E.PASSPT[tier]; S.tro += E.TROPH[tier];
     chips.push(['gem', '+' + G.gems, 'cristaux'], ['ticket', '+' + E.PASSPT[tier], 'pass'], ['cup', '+' + E.TROPH[tier], 'trophées']);
   };
   if (G.lv) {
     if (old) coins = 20; else { loot(); bonus = E.serieWin(S); chips.push(['flame', S.serie.n || 30, 'série']); }
-    if (G.lv >= S.lv) S.lv = G.lv + 1; S.stars[G.lv] = Math.max(old || 0, stars); next = 'c:' + (G.lv + 1); name = 'Niveau ' + (G.lv + 1);
+    if (G.lv >= S.lv) S.lv = G.lv + 1; S.stars[G.lv] = Math.max(old || 0, stars); next = 'c:' + (G.lv + 1); name = 'Niveau ' + (G.lv + 1); present = E.gift(S, G.lv);
   } else if (G.id[0] === 'j') {
     const d = G.id.slice(2); name = 'Accueil';
     if (S.day.last !== d) { S.day.streak = S.day.last === today(-1) ? S.day.streak + 1 : 1; S.day.best = Math.max(S.day.best, S.day.streak); S.day.last = d; coins += 150; bonus = { hint: 1, wand: 1 }; E.give(S, bonus); loot(); chips.push(['flame', S.day.streak, S.day.streak > 1 ? 'jours' : 'jour']); } else coins = 20;
@@ -253,13 +253,31 @@ function win() {
       <div class="gain">${svg('coin')}<b id="cn">${coins}</b></div>${mult ? `<div class="gauge" id="gauge">${[2, 3, 5, 3, 2].map(v => `<i>x${v}</i>`).join('')}<u></u></div>` : ''}
       ${chips.length ? `<div class="chips">${chips.map(([i, n, t]) => `<div>${i === 'gem' ? gemSvg(S.col.set) : svg(i)}<b>${n}</b>${t}</div>`).join('')}</div>` : ''}${bonus ? `<p class="bonus">Bonus : ${E.label(bonus)}</p>` : ''}
       <button class="cta" id="nx">${mult ? 'Multiplier' : name}</button><button class="sub" id="toHome">${mult ? 'Passer' : 'Accueil'}</button></div>`, { lock: true });
-    play('coin'); let done = !mult, pos = 0; const go = async () => { if (!next) return home(); const m = G.mode; if (G.lv && !S.set.zen && !E.hearts(S).n) return noHearts(() => start(next)); closeSheet(); await open(next, G.lv ? 'classique' : m); enter(); };
+    play('coin'); let done = !mult, pos = 0; const go = async () => { if (present) { const x = present; present = null; return unwrap(x, go); } if (!next) return home(); const m = G.mode; if (G.lv && !S.set.zen && !E.hearts(S).n) return noHearts(() => start(next)); closeSheet(); await open(next, G.lv ? 'classique' : m); enter(); };
     if (mult) { const u = $('#gauge u'), t0 = performance.now(), mv = n => { if (done || !u.isConnected) return; pos = (1 - Math.cos((n - t0) / 620 * Math.PI)) / 2; u.style.left = pos * 100 + '%'; requestAnimationFrame(mv); }; requestAnimationFrame(mv); }
     if (name === 'Accueil' && !mult) $('#toHome').hidden = true;
     const settle = x => { done = true; $('#nx').textContent = name; $('#toHome').textContent = 'Accueil'; if (name === 'Accueil') $('#toHome').hidden = true; if (x > 1) { S.coins += coins * (x - 1); save(); play('free'); buzz(20); const z = [...$('#gauge').children][[2, 3, 5, 3, 2].indexOf(x) + (pos > .5 && x < 5 ? (x === 2 ? 4 : 2) : 0)]; z.classList.add('on'); const a = coins, b = coins * x; tween(500, k => { const e = $('#cn'); if (e) e.textContent = Math.round(a + (b - a) * ease.out(k)); }); } };
     on('#nx', () => { if (done) return go(); settle(pos < .27 ? 2 : pos < .44 ? 3 : pos <= .56 ? 5 : pos <= .73 ? 3 : 2); });
-    on('#toHome', () => { if (!done) return settle(1); home(); });
+    on('#toHome', () => { if (!done) return settle(1); if (present) { const x = present; present = null; return unwrap(x, home); } home(); });
   }, 760);
+}
+
+/* ---------- Cadeaux tous les 30 niveaux ---------- */
+function unwrap(x, then) {
+  play('win'); buzz([20, 40, 60]);
+  if (x.r) { sheet(`<div class="mid"><h2>Cadeau</h2><div class="big">${svg('gift')}</div><p class="bonus">${E.label(x.r)}</p><button class="cta" id="ok">Continuer</button></div>`, { lock: true }); return on('#ok', then); }
+  const t = THEMES.find(q => q.id === x.theme);
+  sheet(`<div class="mid"><h2>Tu as gagné</h2><div class="won" style="background:linear-gradient(${t.gl.bgA},${t.gl.bgB});color:${t.ui[0]}">${skinSvg(x.skin, t.gl.arrows)}<b>Thème ${t.nom}</b><b>Flèches ${SKINS[x.skin].nom}</b></div><button class="cta" id="use">Utiliser</button><button class="sub" id="ok">Plus tard</button></div>`, { lock: true });
+  on('#use', () => { S.theme = x.theme; S.skin = x.skin; save(); applyTheme(); then(); }); on('#ok', then);
+}
+// Petit dessin d'un style de flèche, dans les couleurs données
+function skinSvg(id, c) {
+  const K = SKINS[id], w = K.w * 50, one = (y, col) => {
+    const d = `M8 ${y}H78`, line = (sw, st, x = '') => `<path d="${d}" stroke="${st}" stroke-width="${sw}" ${x}/>`, hd = `<path d="M76 ${y - K.hw * 32}L${76 + K.hl * 44} ${y}L76 ${y + K.hw * 32}z" fill="${col}" stroke="${col}" stroke-width="3"/>`;
+    const over = { ruban: line(w * .62, '#fff', 'opacity=".55"') + line(w * .4, col), raye: line(w, '#fff', 'opacity=".72" stroke-dasharray="7 7" stroke-linecap="butt"'), neon: line(w * .42, '#fff', 'opacity=".9"'), bois: line(w * .16, '#3a1c08', 'opacity=".45" stroke-dasharray="22 5 9 4"') + `<g transform="translate(6 ${w * .27})">${line(w * .1, '#3a1c08', 'opacity=".4" stroke-dasharray="12 6 20 5"')}</g>`, tricot: Array.from({ length: 9 }, (_, i) => `<path d="M${10 + i * 7.5} ${y - w * .4}l5 ${w * .4}l-5 ${w * .4}" stroke="#000" stroke-width="1.6" opacity=".32"/>`).join(''), chrome: `<g transform="translate(0 ${-w * .2})">${line(w * .2, '#fff', 'opacity=".85"')}</g>`, cristal: line(w * .3, '#fff', 'opacity=".5" stroke-dasharray="10 4" stroke-linecap="butt"') }[id] || '';
+    return (id === 'perles' ? line(w * 1.05, col, 'stroke-dasharray="0 9.500"') : line(w, col)) + hd + over;
+  };
+  return `<svg class="sk" viewBox="0 0 104 64" style="stroke-width:0">${one(18, c[0])}${one(46, c[1])}</svg>`;
 }
 
 /* ---------- Navigation ---------- */
@@ -281,7 +299,7 @@ function frameHome() { // centre le cube dans l'espace libre entre le titre et l
 }
 async function home() {
   closeSheet(); persist(); show('home'); tip(''); vel.x = vel.y = 0; lastInput = performance.now(); refresh(); await open('c:' + S.lv); if (screen !== 'home') return;
-  frameHome(); wake();
+  frameHome(); wake(); if (ready) { arrears(); setTimeout(update, 400); }
 }
 const gemSvg = k => { const c = GEMS[k % GEMS.length][1]; return `<svg viewBox="0 0 24 24" style="stroke:none"><path d="M4 8.500l4-4.500h8l4 4.500L12 21z" fill="${c[1]}"/><path d="M4 8.500l4-4.500 1 4.500zM9 8.500h6L12 21z" fill="${c[0]}"/><path d="M8 4h8l-1 4.500H9z" fill="${c[2]}"/></svg>`; };
 function refresh() {
@@ -313,6 +331,8 @@ function welcome() {
   on('#g1', signIn); on('#g2', () => { play('tap'); closeSheet(); });
 }
 
+// Niveaux déjà réussis avant l'arrivée des cadeaux : on les remet au retour à l'accueil
+function arrears() { if (sheetOn || screen !== 'home') return; for (let l = 30; l <= 240; l += 30) if (S.stars[l]) { const x = E.gift(S, l); if (x) { save(); return unwrap(x, () => { closeSheet(); arrears(); }); } } }
 $('#play').onclick = () => { play('tap'); if (G?.id === 'c:' + S.lv && !G.over) { R.zoom = 1; enter(); } else start('c:' + S.lv); };
 $('#quit').onclick = () => { play('tap'); home(); };
 $('#bHint').onclick = () => G && !G.over && hint();
@@ -321,8 +341,11 @@ $('#bWand').onclick = () => G && !G.over && wand();
 
 /* ---------- Panneaux ---------- */
 let sheetOn = false, locked = false;
-function sheet(html, o = {}) { locked = !!o.lock; sheetOn = true; const s = $('#sheet'); s.innerHTML = html; s.scrollTop = 0; s.classList.add('on'); $('#veil').classList.toggle('on', !o.clear); on('#x', () => { play('tap'); closeSheet(); }); wake(); }
-function closeSheet() { sheetOn = locked = false; $('#sheet').classList.remove('on'); $('#veil').classList.remove('on'); lastTick = performance.now(); refresh(); wake(); }
+function sheet(html, o = {}) { if (!o.low && $('#sheet').classList.contains('low')) unframe(); $('#sheet').classList.toggle('low', !!o.low); document.body.classList.toggle('peek', !!o.low); locked = !!o.lock; sheetOn = true; const s = $('#sheet'); s.innerHTML = html; s.scrollTop = 0; s.classList.add('on'); $('#veil').classList.toggle('on', !o.clear); on('#x', () => { play('tap'); closeSheet(); }); wake(); }
+// Pendant le choix d'un thème, le cube se place dans la partie visible de l'écran
+function frameTop() { const top = 80, h = R.h - $('#sheet').offsetHeight - top; if (h < 90) return; R.pan = [0, 0]; R.shift = 0; R.zoom = 1; R.cam(); const px = R.radius * R.f * R.h / 2; R.zoom = Math.max(.25, Math.min(h * 1.08, R.w * .98) / 2 * R.camZ / px); R.cam(); R.shift = (R.h / 2 - (top + h / 2)) * R.camZ / px; R.dirty = true; wake(); }
+function unframe() { document.body.classList.remove('peek'); if (screen === 'home') frameHome(); else { R.shift = -.02; R.zoom = 1; R.pan = [0, 0]; } R.dirty = true; }
+function closeSheet() { if ($('#sheet').classList.contains('low')) unframe(); sheetOn = locked = false; $('#sheet').classList.remove('on'); $('#veil').classList.remove('on'); lastTick = performance.now(); refresh(); wake(); }
 $('#veil').onclick = () => { if (!locked) closeSheet(); };
 const on = (s, f) => $$(s).forEach(e => e.addEventListener('click', ev => f(e, ev)));
 const head = t => `<div class="head"><h2>${t}</h2><button class="round" id="x" aria-label="Fermer">${svg('close')}</button></div>`;
@@ -334,11 +357,11 @@ const PANELS = {
     const acc = C.account(), t = S.set, sw = (k, n, s = '') => `<button class="row" role="switch" data-k="${k}" aria-checked="${t[k]}"><span>${n}${s ? `<small>${s}</small>` : ''}</span><i class="sw"></i></button>`;
     const inApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent);
     sheet(`${head('Réglages')}${acc ? `<label class="row"><span>Compte Google<small>Partie sauvegardée en ligne</small></span><input id="pseudo" maxlength="20" value="${acc.name.replace(/[&"<>]/g, '')}" aria-label="Prénom affiché dans la ligue"></label>` : '<button class="sub" id="g1" style="margin:0 0 8px">Continuer avec Google</button>'}${sw('sound', 'Sons')}${canVibrate ? sw('haptic', 'Vibrations') : ''}${sw('zen', 'Mode tranquille', 'Erreurs et cœurs illimités, sauf en mode sans faute')}
-      <h3>Transparence du cube</h3>${seg('sGlass', [[0, 'Opaque'], [1, 'Voilé'], [2, 'Clair']], t.glass)}<h3>Vitesse de rotation</h3>${seg('sSpeed', [[0, 'Lente'], [1, 'Normale'], [2, 'Rapide']], t.speed)}
+      <button class="sub" id="thm">Thèmes et flèches</button><h3>Transparence du cube</h3>${seg('sGlass', [[0, 'Opaque'], [1, 'Voilé'], [2, 'Clair']], t.glass)}<h3>Vitesse de rotation</h3>${seg('sSpeed', [[0, 'Lente'], [1, 'Normale'], [2, 'Rapide']], t.speed)}
       <h3>Gestes</h3><p style="margin:0">Glisse pour tourner, pince pour zoomer, glisse à deux doigts pour déplacer. Garde le doigt sur une flèche pour voir son trajet sans la lancer.</p>
       ${inApp ? '' : `<h3>Installer sur le téléphone</h3><p style="margin:0">${ios ? 'Dans Safari : bouton Partager, puis « Sur l\'écran d\'accueil ». Le jeu marche ensuite sans réseau.' : 'Menu du navigateur, puis « Installer l\'application ». Le jeu marche ensuite sans réseau.'}</p>${installEv ? '<button class="sub" id="inst">Installer Décube</button>' : ''}`}
       ${screen === 'game' ? '<button class="sub" id="again">Recommencer ce cube</button>' : ''}${acc ? '<button class="sub" id="gout">Se déconnecter</button>' : ''}`);
-    on('#g1', signIn); on('#gout', () => { C.logout(); refresh(); PANELS.settings(); }); $('#pseudo')?.addEventListener('change', e => { C.rename(e.target.value); save(); });
+    on('#thm', () => { play('tap'); PANELS.themes(); }); on('#g1', signIn); on('#gout', () => { C.logout(); refresh(); PANELS.settings(); }); $('#pseudo')?.addEventListener('change', e => { C.rename(e.target.value); save(); });
     on('[role=switch]', e => { const k = e.dataset.k; t[k] = !t[k]; e.setAttribute('aria-checked', t[k]); applySet(); save(); play('tap'); if (k === 'zen' && G && !G.over && G.mode === 'classique') { G.max = t.zen || G.lv === 1 ? Infinity : 3; if (G.max !== Infinity) G.lost = Math.min(G.lost, 2); if (screen === 'game') hud(); } });
     onSeg('sGlass', v => { t.glass = +v; applySet(); save(); }); onSeg('sSpeed', v => { t.speed = +v; save(); }); on('#again', restart); on('#inst', () => installEv?.prompt());
   },
@@ -357,14 +380,25 @@ const PANELS = {
   },
   levels(_, page = Math.floor((S.lv - 1) / 25)) {
     const a = page * 25 + 1; let h = '';
-    for (let l = a; l < a + 25; l++) { const s = S.stars[l] || 0, ok = l <= S.lv || s || l === a || S.stars[l - 1]; h += `<button data-l="${l}" class="${l === S.lv ? 'cur' : ''} ${TCLS[lvTier(l)]}" ${ok ? '' : 'disabled'} aria-label="Niveau ${l}">${l}${s ? `<i>${svg('star').repeat(s)}</i>` : ''}</button>`; }
+    for (let l = a; l < a + 25; l++) { const s = S.stars[l] || 0, ok = l <= S.lv || s || l === a || S.stars[l - 1]; h += `<button data-l="${l}" class="${l === S.lv ? 'cur' : ''} ${TCLS[lvTier(l)]}" ${ok ? '' : 'disabled'} aria-label="Niveau ${l}">${l}${s ? `<i>${svg('star').repeat(s)}</i>` : l % 30 === 0 && !S.paid.includes(l) ? `<i>${svg('gift')}</i>` : ''}</button>`; }
     sheet(`${head('Niveaux')}<div class="head"><button class="round" id="pv" aria-label="Précédents" ${page ? '' : 'style="visibility:hidden"'}>${svg('back')}</button><b>${a} à ${a + 24}</b><button class="round" id="nx2" aria-label="Suivants">${svg('next')}</button></div><div class="lv">${h}</div>
-      <div class="key"><span><i style="color:#f6a400"></i>Difficile</span><span><i style="color:#e2263f"></i>Extrême</span><span><i style="color:#8a45d6"></i>Cauchemar</span></div><p class="mid">Le premier niveau de chaque page est toujours ouvert : saute où tu veux.</p>`);
+      <div class="key"><span><i style="color:#f6a400"></i>Difficile</span><span><i style="color:#e2263f"></i>Extrême</span><span><i style="color:#8a45d6"></i>Cauchemar</span></div><p class="mid">Un thème et des flèches à gagner tous les 30 niveaux. Le premier niveau de chaque page est toujours ouvert.</p>`);
     on('#pv', () => PANELS.levels(0, page - 1)); on('#nx2', () => PANELS.levels(0, page + 1)); on('.lv button', e => { play('tap'); const l = +e.dataset.l; if (l > S.lv) { S.lv = l; save(); } start('c:' + l, 'classique'); });
   },
-  themes() {
-    sheet(`<div class="head"><h2>Thèmes</h2><div class="head" style="margin:0"><span class="gain" style="margin:0">${svg('coin')}<b>${S.coins}</b></span><button class="round" id="x" aria-label="Fermer">${svg('close')}</button></div></div><div class="th">${THEMES.map(t => { const own = S.owned.includes(t.id); return `<button data-t="${t.id}" class="${t.id === S.theme ? 'on' : ''}" style="background:linear-gradient(${t.gl.bgA},${t.gl.bgB});color:${t.ui[0]}"><div class="dots">${t.gl.arrows.slice(0, 5).map(c => `<i style="background:${c}"></i>`).join('')}</div><span>${t.nom}<b>${t.id === S.theme ? svg('check') : own ? '' : t.prix < 0 ? 'Pass' : svg('coin') + t.prix}</b></span></button>`; }).join('')}</div>`, { clear: true });
-    on('.th button', e => { const t = THEMES.find(x => x.id === e.dataset.t); if (!S.owned.includes(t.id)) { if (t.prix < 0) { play('deny'); return PANELS.pass(); } if (S.coins < t.prix) { play('deny'); return void (e.querySelector('span b').textContent = `Il manque ${t.prix - S.coins}`); } S.coins -= t.prix; S.owned.push(t.id); play('coin'); } else play('tap'); S.theme = t.id; save(); applyTheme(); const y = $('#sheet').scrollTop; PANELS.themes(); $('#sheet').scrollTop = y; });
+  themes(_, tab = 'c') {
+    const cur = THEMES.find(t => t.id === S.theme) || THEMES[0], nx = E.nextGift(S), price = t => t.prix === -1 ? 'Pass du mois' : t.prix < 0 ? 'Niveau ' + -t.prix : svg('coin') + t.prix, lvOf = k => (E.GIFTS.findIndex(g => g[1] === k) + 1) * 30;
+    const list = tab === 'c' ? THEMES.map(t => { const own = S.owned.includes(t.id); return `<button data-t="${t.id}" class="${t.id === S.theme ? 'on' : ''} ${own ? '' : 'off'}" style="background:linear-gradient(${t.gl.bgA},${t.gl.bgB});color:${t.ui[0]}"><div class="dots">${t.gl.arrows.map(c => `<i style="background:${c}"></i>`).join('')}</div><span>${t.nom}</span><em>${t.id === S.theme ? svg('check') : own ? '' : price(t)}</em></button>`; }).join('')
+      : Object.keys(SKINS).map(k => { const own = S.skins.includes(k); return `<button data-k="${k}" class="${k === S.skin ? 'on' : ''} ${own ? '' : 'off'}" style="background:linear-gradient(${cur.gl.bgA},${cur.gl.bgB});color:${cur.ui[0]}">${skinSvg(k, cur.gl.arrows)}<span>${SKINS[k].nom}</span><em>${k === S.skin ? svg('check') : own ? '' : 'Niveau ' + lvOf(k)}</em></button>`; }).join('');
+    const re = sheetOn && $('#sheet').classList.contains('low'), y = re ? $('.th')?.scrollTop || 0 : 0;
+    sheet(`<div class="head">${seg('tab', [['c', 'Couleurs'], ['f', 'Flèches']], tab)}<span class="gain" style="margin:0">${svg('coin')}<b>${S.coins}</b></span><button class="round" id="x" aria-label="Fermer">${svg('close')}</button></div><p class="next">${svg('gift')}Prochain cadeau au niveau ${nx}</p><div class="th">${list}</div>`, { clear: true, low: true });
+    $('.th').scrollTop = y; frameTop(); onSeg('tab', v => PANELS.themes(0, v));
+    const no = (e, m) => { play('deny'); buzz(12); e.querySelector('em').textContent = m; e.classList.remove('no'); void e.offsetWidth; e.classList.add('no'); };
+    on('.th [data-t]', e => {
+      const t = THEMES.find(x => x.id === e.dataset.t);
+      if (!S.owned.includes(t.id)) { if (t.prix === -1) return no(e, 'À gagner : pass'); if (t.prix < 0) return no(e, `Niveau ${-t.prix}`); if (S.coins < t.prix) return no(e, `Il manque ${t.prix - S.coins}`); S.coins -= t.prix; S.owned.push(t.id); play('coin'); } else play('tap');
+      S.theme = t.id; save(); applyTheme(); PANELS.themes(0, 'c');
+    });
+    on('.th [data-k]', e => { const k = e.dataset.k; if (!S.skins.includes(k)) return no(e, `Niveau ${lvOf(k)}`); play('tap'); S.skin = k; save(); applyTheme(); PANELS.themes(0, 'f'); });
   },
 };
 const ladder = (list, val, got, ready, unit) => `<div class="ladder">${list.map(([k, r], i) => { const g = got(i, k), r2 = ready(i, k); return `<div class="${g ? 'got' : r2 ? 'rdy' : ''}"><b>${unit ? unit + k : k}</b><span>${E.label(r)}</span>${g ? svg('check') : r2 ? `<button data-i="${i}">Prendre</button>` : `<small>${Math.min(val, k)}/${k}</small>`}</div>`; }).join('')}</div>`;
@@ -458,16 +492,24 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (sheetO
 /* ---------- Démarrage ---------- */
 function applySet() { setSound(S.set.sound); setHaptics(S.set.haptic); R.glassAlpha = [1, .93, .7][S.set.glass]; R.dirty = true; wake(); }
 function applyTheme() {
+  R.setSkin(S.skin);
   const t = THEMES.find(x => x.id === S.theme) || THEMES[0], r = document.documentElement.style;['--ink', '--paper', '--acc', '--on', '--soft'].forEach((k, i) => r.setProperty(k, t.ui[i])); r.setProperty('--bg', t.gl.bgB);
   document.querySelector('meta[name=theme-color]').content = t.gl.bgB; R.setTheme(t); wake();
 }
 let installEv = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; });
-if ('serviceWorker' in navigator && !/[?&]dev/.test(location.search)) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Une mise à jour attend toujours : elle s'applique quand le jeu est fermé, ou au retour à l'accueil, jamais en pleine partie
+let reg = null, fresh = false;
+if ('serviceWorker' in navigator && !/[?&]dev/.test(location.search)) {
+  navigator.serviceWorker.register('sw.js').then(r => { reg = r; }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (fresh && screen === 'home' && !sheetOn) location.reload(); fresh = false; });
+}
+const update = () => { if (reg?.waiting && screen === 'home' && !sheetOn && !fresh) { fresh = true; persist(); store(); reg.waiting.postMessage('go'); } };
 applyTheme(); applySet();
 document.fonts?.load('700 20px "Radio Canada Big"').then(() => { R.tiles.clear(); R.drawBadges(); wake(); });
 if (/[?&]dev/.test(location.search)) window.__d = { R, S, E, C, vel, get G() { return G; }, start, tap, home, PANELS, wake };
-const back = await C.comeBack(); if (back) { S.seen.push('compte'); if (back === 'ok') await sync(); }
-await home();
+let ready = false; const back = await C.comeBack(); if (back) { S.seen.push('compte'); if (back === 'ok') await sync(); }
+await home(); ready = true;
 if (back === 'ok') tip('Connecté, ta partie est sauvegardée en ligne', 3000); else if (back === 'non') sheet(`${head('Connexion annulée')}<p>Ta partie reste sur cet appareil. Tu peux réessayer dans les réglages.</p>`);
-else if (C.account()) sync(); else if (!S.seen.includes('compte') && navigator.onLine) welcome();
+else if (C.account()) sync().then(arrears); else if (!S.seen.includes('compte') && navigator.onLine) welcome();
 addEventListener('online', sync);
+if (!sheetOn) arrears();
