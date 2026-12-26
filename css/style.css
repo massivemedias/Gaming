@@ -62,8 +62,6 @@ h1 { height: clamp(76px, 26vw, 108px); margin-top: 10px; font-size: 20px; } h1 s
 #ring.warm i { box-shadow: inset 0 0 0 3px #d98a00; } #ring.hot i { box-shadow: inset 0 0 0 3.5px #e2263f; animation: pulse .7s infinite alternate; }
 .peek #ring { opacity: 0; } .combo { position: absolute; transform: translate(-50%, -50%); font-size: 40px; color: var(--ink); animation: rise .9s forwards; pointer-events: none; -webkit-text-stroke: 6px var(--paper); paint-order: stroke fill; }
 .orbc { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; background: var(--acc); color: var(--on); border-radius: 20px; padding: 16px 18px; margin-top: 6px; } .orbc:active { opacity: .85; } .orbc b { display: block; font-size: 23px; } .orbc small { font-size: 14.5px; font-weight: 600; opacity: .85; } .orbc em { font-style: normal; font-size: 15px; white-space: nowrap; }
-#zoomer { align-self: flex-end; display: flex; flex-direction: column; margin-bottom: 14px; border-radius: 16px; background: var(--paper); overflow: hidden; }
-#zoomer button { width: 48px; height: 48px; display: grid; place-items: center; touch-action: none; transition: background .12s; } #zoomer button:active { background: color-mix(in srgb, var(--ink) 14%, var(--paper)); } #zoomer button + button { box-shadow: inset 0 1.5px 0 color-mix(in srgb, var(--ink) 12%, transparent); }
 .tools { display: flex; justify-content: center; gap: 10px; }
 .tools[hidden] { display: none; }
 .tools button { width: 92px; height: 70px; border-radius: 20px; background: var(--paper); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 13px; position: relative; transition: transform .12s, background .15s; }
@@ -132,7 +130,7 @@ h1 { height: clamp(76px, 26vw, 108px); margin-top: 10px; font-size: 20px; } h1 s
 .sk { width: 88px; height: 48px; margin: -4px 0 0 -4px; } .sk path { stroke-linecap: round; stroke-linejoin: round; } .sk [stroke-linecap=butt] { stroke-linecap: butt; }
 #sheet.low { height: 56%; display: flex; flex-direction: column; overflow: hidden; padding-bottom: calc(var(--sb) + 8px); } #sheet.low .seg { flex: 1; max-width: 220px; }
 #sheet .next { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; font-size: 14.5px; color: var(--ink); } .next svg { width: 20px; height: 20px; }
-h1, .dock, .status, .screen .track, .tools, #zoomer, .title { transition: opacity .2s; } .peek h1, .peek .dock, .peek .status, .peek .screen .track, .peek .tools, .peek #zoomer, .peek .title, .peek #tip { opacity: 0; }
+h1, .dock, .status, .screen .track, .tools, .title { transition: opacity .2s; } .peek h1, .peek .dock, .peek .status, .peek .screen .track, .peek .tools, .peek .title, .peek #tip { opacity: 0; }
 .won { border-radius: 24px; padding: 22px 16px; margin-top: 16px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 19px; } .won .sk { width: 150px; height: 92px; margin: 0 0 8px; } .big svg:has(use[href="#i-gift"]) { stroke: var(--ink); }
 .dots { display: flex; gap: 6px; } .dots i { width: 22px; height: 22px; border-radius: 8px; }
 .pic { width: 104px; height: 104px; display: block; margin: 4px auto 12px; stroke-width: 9; }

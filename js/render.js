@@ -106,20 +106,26 @@ vec4 proj(vec3 v){return vec4(v.x*uP.x,v.y*uP.y,v.z*uP.z+uP.w,-v.z);}`;
 
 const ARROW_V = `${HEAD}${XF}
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec4 aS; layout(location=3) in float aW; layout(location=4) in vec4 aCol; layout(location=5) in float aL;
-uniform float uRise; uniform vec2 uK; out vec3 vN; out vec3 vV; out vec3 vT; out vec4 vC; out float vH; out float vL; out float vX;
+uniform float uRise; uniform vec2 uK; out vec3 vN; out vec3 vV; out vec3 vT; out vec4 vC; out float vH; out float vL; out float vX; out float vQ;
 const vec2 PR[7]=vec2[7](vec2(1.,0.),vec2(.97,.62),vec2(.74,.93),vec2(0.,1.),vec2(-.74,.93),vec2(-.97,.62),vec2(-1.,0.));
 const vec2 PN[7]=vec2[7](vec2(1.,.0),vec2(.88,.47),vec2(.34,.94),vec2(0.,1.),vec2(-.34,.94),vec2(-.88,.47),vec2(-1.,.0));
 void main(){ int i=gl_VertexID%7; float h=uK.y*uRise*min(1.,.4+aW/uK.x*.6)*min(1.,aW/.02);
  vec3 p=aP+aS.xyz*PR[i].x*aW+aN.xyz*(PR[i].y*h+.004);
- vN=rot(normalize(aS.xyz*PN[i].x+aN.xyz*PN[i].y)); vT=rot(cross(aS.xyz,aN.xyz)); vV=view(p); vC=aCol; vH=PR[i].y; vL=aL; vX=PR[i].x*aW/uK.x; gl_Position=proj(vV);}`;
+ vN=rot(normalize(aS.xyz*PN[i].x+aN.xyz*PN[i].y)); vT=rot(cross(aS.xyz,aN.xyz)); vV=view(p); vC=aCol; vH=PR[i].y; vL=aL; vX=PR[i].x*aW/uK.x;
+ vQ=0.; for(int j=3;j<i;j++) vQ+=length((PR[j+1]-PR[j])*vec2(aW,h)); for(int j=3;j>i;j--) vQ-=length((PR[j-1]-PR[j])*vec2(aW,h)); gl_Position=proj(vV);}`;
 const ENV = `float box(vec3 r){ vec3 q=r/max(r.y,.001); float b=smoothstep(.95,.55,abs(q.x+.35))*smoothstep(.95,.5,abs(q.z-.55)); return r.y>0.?b:0.; }
-vec3 lit(vec3 base,vec3 n,vec3 v,float gloss,vec3 shade){ float up=n.y*.5+.5, k=max(dot(n,normalize(vec3(-.55,.62,.62))),0.), side=max(dot(n,normalize(vec3(.9,.1,.3))),0.);
- vec3 c=base*mix(shade,vec3(1.),clamp(.12+.38*up+.62*k+.12*side,0.,1.)); vec3 r=reflect(-v,n); float fr=.25+.75*pow(1.-max(dot(n,v),0.),4.);
+vec3 lit(vec3 base,vec3 n0,vec3 v,float gloss,vec3 shade,vec3 rough){ vec3 n=normalize(n0+rough); float up=n.y*.5+.5, k=max(dot(n,normalize(vec3(-.55,.62,.62))),0.), side=max(dot(n,normalize(vec3(.9,.1,.3))),0.);
+ vec3 c=base*mix(shade,vec3(1.),clamp(.12+.38*up+.62*k+.12*side,0.,1.)); n=n0; vec3 r=reflect(-v,n); float fr=.25+.75*pow(1.-max(dot(n,v),0.),4.);
  return c+(box(r)*.75+max(r.y,0.)*.12)*gloss*fr; }`;
-const ARROW_F = `${HEAD} in vec3 vN; in vec3 vV; in vec3 vT; in vec4 vC; in float vH; in float vL; in float vX; out vec4 o; uniform float uGloss; uniform float uSkin; ${ENV}
+// Grain de la matière : accroché à la surface, donc il tourne avec le cube. Sa finesse suit la distance : toujours net, jamais de taches.
+const GRAIN = `uniform sampler2D uN; uniform float uGr;
+vec3 grain(vec2 p){ vec2 a=dFdx(p), b=dFdy(p); float l=-log2(512.*uGr*max(sqrt(abs(a.x*b.y-a.y*b.x)),1e-5)), f=fract(l), s=exp2(l-f), e=.5*log2(max(dot(a,a),dot(b,b)))+log2(512.*s);
+ return (mix(textureLod(uN,p*s,e).rgb,textureLod(uN,p*s*2.+.37,e+1.).rgb,f)*2.-1.)/sqrt(f*f+(1.-f)*(1.-f)); }`;
+const ARROW_F = `${HEAD} in vec3 vN; in vec3 vV; in vec3 vT; in vec4 vC; in float vH; in float vL; in float vX; in float vQ; out vec4 o; uniform float uGloss; uniform float uSkin; ${ENV}${GRAIN}
 float hs(vec2 p){ return fract(sin(dot(p,vec2(12.99,78.23)))*43758.5); }
 float ns(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hs(i),hs(i+vec2(1.,0.)),f.x),mix(hs(i+vec2(0.,1.)),hs(i+vec2(1.,1.)),f.x),f.y); }
 void main(){ vec3 n=normalize(vN), v=normalize(-vV), c=vC.rgb; float ax=abs(vX), g=uGloss*1.7, dk=1., sp=0.; int k=int(uSkin+.5);
+ vec3 t=grain(vec2(vL,vQ)+c.rg*3.), rg=vec3(0.); if(k!=6&&k!=3){ vec3 T=normalize(vT); rg=(T*t.x+cross(n,T)*t.y)*.16; c*=1.+t.z*.135; g*=1.+t.x*.55; }
  if(k==1){ float w=fwidth(vX); float e=smoothstep(.6-w,.6+w,ax)*(1.-smoothstep(.8-w,.8+w,ax)); c=mix(c,mix(c,vec3(1.),.65),e); }
  else if(k==2){ float u=vL*2.1+vX*.24, w=fwidth(u), f=abs(fract(u)-.5); float b=smoothstep(.25-w,.25+w,f); c=mix(c,mix(c,vec3(1.),.74),mix(.5,b,1.-smoothstep(.35,.7,w))); }
  else if(k==3){ float q=1.-smoothstep(.12,.62,ax); vec3 e=c*(.82+.3*vH)+q*(1.05-c)*.85; o=vec4(e,1.); return; }
@@ -130,7 +136,7 @@ void main(){ vec3 n=normalize(vN), v=normalize(-vV), c=vC.rgb; float ax=abs(vX),
  else if(k==8){ n=normalize(floor(n*2.2+.5)+n*.35); float f=pow(1.-max(dot(normalize(vN),v),0.),2.); c=mix(c,mix(c,vec3(1.),.55),f); g*=2.2; dk=.92+.16*step(.5,fract(vL*1.3+vX*.5)); }
  else if(k==9){ vec2 q=vec2(vX*1.5,vL*3.1); float a=1.-smoothstep(.35,.9,fwidth(q.y)), r=floor(q.y); q.x+=mod(r,2.)*.5; float d=length(vec2(fract(q.x)-.5,fract(q.y)*.62)); dk=1.-a*.5*smoothstep(.34,.6,d); c=mix(c,mix(c,vec3(1.),.4),a*(1.-smoothstep(.0,.42,d))); g*=1.3; }
  else if(k==10){ vec2 q=vec2(vL*8.,vX*3.2); float a=1.-smoothstep(.7,1.7,fwidth(q.x)), h=hs(floor(q)), t=fract(h*17.+v.x*3.+v.y*2.3+n.x*.6), e=1.-smoothstep(.28,.5,length(fract(q)-.5)); dk=1.-a*.34*h; sp=a*e*smoothstep(.72,1.,t)*.85; g*=1.3; }
- o=vec4(lit(c,n,v,g,vec3(.42,.42,.5))*mix(.7,1.,smoothstep(0.,.7,vH))*dk+sp*(c*.4+.6),1.);}`;
+ o=vec4(lit(c,n,v,g,vec3(.42,.42,.5),rg)*mix(.62,1.,smoothstep(0.,.75,vH))*dk+sp*(c*.4+.6),1.);}`;
 
 const SHADOW_V = `${HEAD}${XF}
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec4 aS; layout(location=3) in float aW; layout(location=4) in vec4 aCol;
@@ -142,10 +148,10 @@ const SHADOW_F = `${HEAD} in float vX; in float vA; uniform vec4 uSh; out vec4 o
 // Cube : arêtes et coins réellement arrondis, éclairage satiné
 const GLASS_V = `${HEAD}${XF}
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aU; layout(location=3) in vec4 aE; layout(location=4) in vec3 aC; layout(location=5) in vec4 aM;
-uniform float uBurst; out vec2 vU; out vec3 vN; out vec3 vF; out vec3 vV; flat out vec4 vE; out float vA;
-void main(){ vU=aU; float k=uBurst; vec3 p=mix(aP,aC,k*k); p+=(aM.xyz*(1.+aM.w*4.)+(aC-uC)*.35*aM.w)*k*(2.-k)*2.2;
+uniform float uBurst; out vec2 vU; out vec2 vG; out vec3 vN; out vec3 vF; out vec3 vV; flat out vec4 vE; out float vA;
+void main(){ vU=aU; vec3 m=abs(aM.xyz); vG=m.x>.5?aP.yz:m.y>.5?aP.zx:aP.xy; float k=uBurst; vec3 p=mix(aP,aC,k*k); p+=(aM.xyz*(1.+aM.w*4.)+(aC-uC)*.35*aM.w)*k*(2.-k)*2.2;
  vN=rot(aN); vF=rot(aM.xyz); vE=aE; vV=view(p); vA=1.-k; gl_Position=proj(vV);}`;
-const GLASS_F = `${HEAD} in vec2 vU; in vec3 vN; in vec3 vF; in vec3 vV; flat in vec4 vE; in float vA; out vec4 o; ${ENV}
+const GLASS_F = `${HEAD} in vec2 vU; in vec2 vG; in vec3 vN; in vec3 vF; in vec3 vV; flat in vec4 vE; in float vA; out vec4 o; ${ENV}${GRAIN}
 uniform vec3 uGlass; uniform vec3 uEdge; uniform vec3 uGold; uniform vec3 uDot; uniform vec3 uShade; uniform float uAlpha; uniform float uGloss;
 // vE : +T, -T, +B, -B ; 0 rien, 1 saillante, 2 dorée, 3 rentrante
 void main(){ vec3 n=normalize(vN), v=normalize(-vV); float ndv=dot(n,v); if(ndv<=0.) discard;
@@ -154,15 +160,16 @@ void main(){ vec3 n=normalize(vN), v=normalize(-vV); float ndv=dot(n,v); if(ndv<
  float r=length(vU)*.5, w=fwidth(r); base=mix(base,uDot,(1.-smoothstep(.05-w,.05+w,r))*.5);
  float fw=(fwidth(vU.x)+fwidth(vU.y))*.35; vec4 gl=(1.-smoothstep(vec4(.17-fw),vec4(.17+fw),d))*au; float gd=max(max(gl.x,gl.y),max(gl.z,gl.w)); base=mix(base,uGold,gd);
  vec4 oc=(1.-smoothstep(vec4(0.),vec4(.6),d))*conc; float occ=1.-.3*max(max(oc.x,oc.y),max(oc.z,oc.w));
- vec3 c=lit(base,n,v,uGloss*(1.+gd),uShade)*occ;
+ vec3 t=grain(vG); base*=1.+t.z*.068;
+ vec3 c=lit(base,n,v,uGloss*(1.+gd)*(1.+t.x*.7),uShade,t*.07)*occ;
  o=vec4(c,mix(uAlpha,1.,max(gd,smoothstep(.0,.15,bend)))*vA);}`;
 const DEPTH_F = `${HEAD} in vec3 vN; in vec3 vV; out vec4 o; void main(){ if(dot(vN,-vV)<=0.) discard; o=vec4(0.);}`;
 
 const BG_V = `${HEAD} out vec2 vU; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); vU=p; gl_Position=vec4(p,.9999,1.);}`;
-const BG_F = `${HEAD} in vec2 vU; out vec4 o; uniform vec3 uA; uniform vec3 uB; uniform vec4 uBlob; uniform float uAsp;
+const BG_F = `${HEAD} in vec2 vU; out vec4 o; uniform vec3 uA; uniform vec3 uB; uniform vec4 uBlob; uniform float uAsp; uniform sampler2D uN; uniform float uGr;
 float h(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 void main(){ vec2 p=vec2(vU.x*uAsp,vU.y); float g=smoothstep(1.7,0.,length(p-vec2(0.,.35))); vec3 c=mix(uB,uA,g);
- vec2 q=(p-uBlob.xy)/vec2(uBlob.z,uBlob.z*.22); c*=1.-uBlob.w*exp(-dot(q,q)*1.6); o=vec4(c+(h(gl_FragCoord.xy)-.5)/255.,1.);}`;
+ vec2 q=(p-uBlob.xy)/vec2(uBlob.z,uBlob.z*.22); c*=1.-uBlob.w*exp(-dot(q,q)*1.6); float t=texture(uN,gl_FragCoord.xy/512./uGr).b-.5; c+=t*.055*(.3+.7*dot(c,vec3(.3,.6,.1))); o=vec4(c+(h(gl_FragCoord.xy)-.5)/255.,1.);}`;
 
 const SPR_V = `${HEAD}${XF}
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aT; layout(location=3) in vec4 aI; // tuile, taille, à plat, alpha
@@ -178,6 +185,20 @@ const PT_F = `${HEAD} in vec4 vC; flat in float vR; out vec4 o; void main(){ vec
 
 // Cristaux à collectionner : nom, [clair, moyen, reflet]
 export const GEMS = [['Quartz rose', ['#ff9fc0', '#e8558c', '#ffd9e6']], ['Émeraude', ['#4fd69c', '#119a63', '#c3f6df']], ['Saphir', ['#6aa8ff', '#2461d8', '#d2e4ff']], ['Ambre', ['#ffc04d', '#e08a00', '#ffebc2']], ['Améthyste', ['#b98bff', '#7a3fe0', '#e6d8ff']], ['Rubis', ['#ff6b6b', '#c81e3a', '#ffd0d0']], ['Aigue-marine', ['#74e4ec', '#1f9fb0', '#d9fbff']], ['Obsidienne', ['#6b6f86', '#24263a', '#c9ccdd']]];
+
+/* ---------- Grain ---------- */
+// Bruit fin qui se répète sans couture
+const NN = 512; let noiseData = null;
+function noise() {
+  if (noiseData) return noiseData; const h = new Float32Array(NN * NN); let s = 7; const rnd = () => { s = Math.imul(s ^ s >>> 15, 2246822519) + 1013904223 | 0; return (s >>> 8 & 65535) / 65535 - .5; };
+  for (const z of [1, 2]) {
+    const m = NN / z, g = Float32Array.from({ length: m * m }, rnd);
+    for (let y = 0; y < NN; y++) { const v = y / z, y0 = v | 0, fy = v - y0, r0 = y0 * m, r1 = (y0 + 1) % m * m; for (let x = 0; x < NN; x++) { const u = x / z, x0 = u | 0, fx = u - x0, x1 = (x0 + 1) % m; h[y * NN + x] += (z > 1 ? .7 : 1) * ((g[r0 + x0] * (1 - fx) + g[r0 + x1] * fx) * (1 - fy) + (g[r1 + x0] * (1 - fx) + g[r1 + x1] * fx) * fy); } }
+  }
+  const d = noiseData = new Uint8Array(NN * NN * 4), at = (x, y) => Math.max(0, Math.min(255, 128 + h[(y & NN - 1) * NN + (x & NN - 1)] * 150));
+  for (let y = 0, o = 0; y < NN; y++) for (let x = 0; x < NN; x++, o += 4) { d[o] = at(x + 171, y + 67); d[o + 1] = at(x + 313, y + 401); d[o + 2] = at(x, y); d[o + 3] = 255; }
+  return d;
+}
 
 /* ---------- Le nom, dessiné en traits : « dedalo » ---------- */
 const WORD = { w: .2, hw: .47, hl: .6, h: .22 }, BAR = .6; let WORDW = 0;
@@ -253,6 +274,9 @@ export class Renderer {
     bind('pt'); attr(0, 4, F, false, 32, 0); attr(1, 4, F, false, 32, 16);
     gl.bindVertexArray(null);
     this.tile = document.createElement('canvas'); this.tile.width = this.tile.height = 128; this.ax = this.tile.getContext('2d', { willReadFrequently: true });
+    this.noise = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, NN, NN, 0, gl.RGBA, gl.UNSIGNED_BYTE, noise()); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.activeTexture(gl.TEXTURE0);
+    for (const o of Object.values(this.P)) if (o.u.uN) { gl.useProgram(o.p); gl.uniform1i(o.u.uN, 1); }
     this.tex = gl.createTexture(); this.tiles = new Map(); this.multi = gl.getExtension('WEBGL_multi_draw');
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     this.resize(true);
@@ -454,7 +478,7 @@ export class Renderer {
   }
   icon1024(cols) { // l'icône de l'app : la première lettre, seule
     const gl = this.gl, T = this.T; this.titleCols = cols.map(hex); this.wordK = { w: .27, hw: .62, hl: .74, h: .3 }; this.titleOk = false; this.cam = () => ({ cam: [0, 0, 10, 0], P: [1, 1, 1, 1] }); this.f = 1 / Math.tan(.25); this.asp = 1;
-    const use = o => { gl.useProgram(o.p); return o.u; }; gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.depthMask(false); gl.bindVertexArray(this.va.bg); const u = use(this.P.bg);
+    const use = o => { gl.useProgram(o.p); if (o.u.uGr) gl.uniform1f(o.u.uGr, Math.max(1, this.w / 900)); return o.u; }; gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.depthMask(false); gl.bindVertexArray(this.va.bg); const u = use(this.P.bg);
     gl.uniform3fv(u.uA, T.bgA); gl.uniform3fv(u.uB, T.bgB); gl.uniform1f(u.uAsp, 1); gl.uniform4f(u.uBlob, .02, -.66, .5, .34); gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.drawTitle(use, { x: this.w * .488, y: this.h * .512, w: this.w * .42, q: qmul(qaxis(0, 1, 0, -.42), qaxis(1, 0, 0, -.2)), only: 1 });
   }
@@ -509,7 +533,7 @@ export class Renderer {
   draw() {
     if (this.lost || !this.level || !this.T) return; const gl = this.gl, T = this.T, { cam, P } = this.cam();
     this.dirty = false; gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.CULL_FACE);
-    const use = o => { gl.useProgram(o.p); const u = o.u; if (u.uQ) { gl.uniform4fv(u.uQ, this.q); gl.uniform3fv(u.uC, this.center); gl.uniform4fv(u.uCam, cam); gl.uniform4fv(u.uP, P); gl.uniform1f(u.uS, this.scale); } if (u.uGloss) gl.uniform1f(u.uGloss, T.gloss); if (u.uRise) gl.uniform1f(u.uRise, this.rise); return u; };
+    const use = o => { gl.useProgram(o.p); const u = o.u; if (u.uQ) { gl.uniform4fv(u.uQ, this.q); gl.uniform3fv(u.uC, this.center); gl.uniform4fv(u.uCam, cam); gl.uniform4fv(u.uP, P); gl.uniform1f(u.uS, this.scale); } if (u.uGloss) gl.uniform1f(u.uGloss, T.gloss); if (u.uGr) gl.uniform1f(u.uGr, Math.max(1, this.cv.width / this.w * .62)); if (u.uRise) gl.uniform1f(u.uRise, this.rise); return u; };
     let u;
     gl.disable(gl.BLEND);
     // flèches

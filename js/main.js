@@ -435,7 +435,7 @@ const PANELS = {
     const inApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent);
     sheet(`${head('Réglages')}${acc ? `<label class="row"><span>Compte Google<small>Partie sauvegardée en ligne</small></span><input id="pseudo" maxlength="20" value="${acc.name.replace(/[&"<>]/g, '')}" aria-label="Prénom affiché dans la ligue"></label>` : '<button class="sub" id="g1" style="margin:0 0 8px">Continuer avec Google</button>'}${sw('sound', 'Sons')}${canVibrate ? sw('haptic', 'Vibrations') : ''}${sw('zen', 'Mode tranquille', 'Erreurs et cœurs illimités, sauf en mode sans faute')}
       <button class="sub" id="thm">Thèmes et flèches</button><h3>Transparence du cube</h3>${seg('sGlass', [[0, 'Opaque'], [1, 'Voilé'], [2, 'Clair']], t.glass)}<h3>Vitesse de rotation</h3>${seg('sSpeed', [[0, 'Lente'], [1, 'Normale'], [2, 'Rapide']], t.speed)}
-      <h3>Gestes</h3><p style="margin:0">Glisse pour tourner. Pince, ou touche + et -, pour zoomer. Glisse à deux doigts pour déplacer. À la souris : molette pour zoomer, clic droit pour déplacer. Garde le doigt sur une flèche pour voir son trajet sans la lancer.</p>
+      <h3>Gestes</h3><p style="margin:0">Glisse pour tourner, pince pour zoomer, glisse à deux doigts pour déplacer. Garde le doigt sur une flèche pour voir son trajet sans la lancer.</p>
       ${inApp ? '' : `<h3>Installer sur le téléphone</h3><p style="margin:0">${ios ? 'Dans Safari : bouton Partager, puis « Sur l\'écran d\'accueil ». Le jeu marche ensuite sans réseau.' : 'Menu du navigateur, puis « Installer l\'application ». Le jeu marche ensuite sans réseau.'}</p>${installEv ? '<button class="sub" id="inst">Installer Dedalo</button>' : ''}`}
       ${screen === 'game' ? '<button class="sub" id="again">Recommencer ce cube</button>' : ''}${acc ? '<button class="sub" id="gout">Se déconnecter</button>' : ''}`);
     on('#thm', () => { play('tap'); PANELS.themes(); }); on('#g1', signIn); on('#gout', () => { C.logout(); refresh(); PANELS.settings(); }); $('#pseudo')?.addEventListener('change', e => { C.rename(e.target.value); save(); });
@@ -525,7 +525,7 @@ const A = 'M20 76H56V34'; const INTRO = {
 function intro(k, then) { S.seen.push(k); save(); const [t, p, d] = INTRO[k]; sheet(`<div class="mid"><svg class="pic" viewBox="0 0 104 104">${d}</svg><h2>${t}</h2><p>${p}</p><button class="cta" id="ok">Compris</button></div>`, { lock: true }); on('#ok', () => { play('tap'); closeSheet(); then?.(); }); }
 function tutorial(ev, kind) {
   if (!G.lv || G.lv > 4) return;
-  if (G.lv === 1) { if (ev === 'start') tip('Touche une flèche pour la faire sortir'); else if (kind === 'blocked') tip('Quelque chose la bloque, essaie une autre'); else if (G.sim.removed === 1) tip('Glisse le doigt pour tourner le cube'); else if (G.sim.removed === 4) tip('Pince, ou touche + et -, pour zoomer'); else if (G.sim.removed === 8) tip(''); }
+  if (G.lv === 1) { if (ev === 'start') tip('Touche une flèche pour la faire sortir'); else if (kind === 'blocked') tip('Quelque chose la bloque, essaie une autre'); else if (G.sim.removed === 1) tip('Glisse le doigt pour tourner le cube'); else if (G.sim.removed === 4) tip('Pince pour zoomer'); else if (G.sim.removed === 8) tip(''); }
   else if (G.lv === 3 && ev === 'start') tip('Garde le doigt sur une flèche pour voir son trajet', 5000);
 }
 
@@ -577,16 +577,9 @@ function up(e) {
 }
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('wheel', e => { e.preventDefault(); if (sheetOn || screen !== 'game') return; const v = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1); lastInput = performance.now(); zoomTo(Math.exp(-Math.max(-160, Math.min(160, v)) * (e.ctrlKey ? .01 : .0022)), e.clientX, e.clientY); }, { passive: false });
-// Boutons + et - : un appui avance d'un cran, garder le doigt dessus zoome en continu
-for (const [id, k] of [['#zIn', 1.45], ['#zOut', 1 / 1.45]]) {
-  const b = $(id); let t = 0, rep = 0; const stop = () => { clearTimeout(t); clearInterval(rep); };
-  b.addEventListener('pointerdown', () => { play('tap'); zoomTo(k); t = setTimeout(() => { rep = setInterval(() => zoomTo(Math.pow(k, .22)), 60); }, 320); });
-  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, stop);
-  b.addEventListener('click', e => { if (e.detail === 0) zoomTo(k); }); // clavier
-}
 for (const n of ['gesturestart', 'gesturechange', 'contextmenu', 'dblclick']) document.addEventListener(n, e => e.preventDefault());
 document.addEventListener('pointerdown', wakeAudio, { capture: true });
-document.addEventListener('keydown', e => { if (screen === 'game' && !sheetOn && !e.ctrlKey && !e.metaKey) { if (e.key === '+' || e.key === '=') zoomTo(1.3); else if (e.key === '-') zoomTo(1 / 1.3); else if (e.key === '0') zoomHome(); } if (e.key === 'Escape') { if (sheetOn && !locked) closeSheet(); else if (screen === 'game' && !sheetOn) home(); } if (screen === 'game' && !sheetOn && e.key.startsWith('Arrow')) { vel.x = { ArrowLeft: -3, ArrowRight: 3 }[e.key] || 0; vel.y = { ArrowUp: -3, ArrowDown: 3 }[e.key] || 0; wake(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (sheetOn && !locked) closeSheet(); else if (screen === 'game' && !sheetOn) home(); } if (screen === 'game' && !sheetOn && e.key.startsWith('Arrow')) { vel.x = { ArrowLeft: -3, ArrowRight: 3 }[e.key] || 0; vel.y = { ArrowUp: -3, ArrowDown: 3 }[e.key] || 0; wake(); } });
 
 /* ---------- Démarrage ---------- */
 function applySet() { setSound(S.set.sound); setHaptics(S.set.haptic); R.glassAlpha = [1, .93, .7][S.set.glass]; R.dirty = true; wake(); }
