@@ -8,9 +8,9 @@ import { fileURLToPath } from 'url';
 import { make, measure, sure, mechanics, fit, tierOf, palier, STEP, STYLES, OTHER, UNLOCK, rng, hash } from '../js/gen.js';
 
 const MULT = [1, 1, 1.35, 1.7, 2.05], TRIES = +process.argv[2] || 260, only = process.argv[3], part = p => `${tmpdir()}/palier-${p}.json`;
-// Dans un palier la pente est douce ; en changeant de palier on saute les deux tiers de l'écart d'un coup
-const line = lv => 42 + 380 * Math.pow(lv / 200, 1.05);
-export const base = lv => { const p = palier(lv), a = p ? line(p * STEP + 14) : 42, b = line((p + 1) * STEP); return a + (b - a) * ((lv - 1) % STEP) / (STEP - 1); };
+// Le niveau 1 est déjà moyen à difficile. Dans un palier la pente est douce ; en changeant de palier on saute les deux tiers de l'écart d'un coup
+const line = lv => 130 + 292 * Math.pow(lv / 200, 1.05);
+export const base = lv => { const p = palier(lv), a = line(p ? p * STEP + 14 : 1), b = line((p + 1) * STEP); return a + (b - a) * ((lv - 1) % STEP) / (STEP - 1); };
 export const target = lv => base(lv) * MULT[tierOf(lv)];
 if (only === undefined) {
   const file = fileURLToPath(import.meta.url), todo = Array.from({ length: 200 / STEP }, (_, i) => 200 / STEP - 1 - i); // les plus longs d'abord
@@ -23,7 +23,7 @@ if (only === undefined) {
     const tier = tierOf(lv), want = target(lv), R = rng(hash('cuisson', lv)), intro = Object.keys(UNLOCK).find(k => UNLOCK[k] === lv && lv > 1);
     const shapes = lv < UNLOCK.shape ? ['cube'] : lv === UNLOCK.shape ? ['equerre'] : ['cube', 'cube', 'cube', ...OTHER].filter(s => s === 'cube' ? recent.at(-1) !== 'cube' || R() < .4 : !recent.slice(-3).includes(s));
     const known = m => lv > UNLOCK[m], kinds = Object.keys(UNLOCK).filter(k => !['wrap', 'shape'].includes(k) && known(k)).length;
-    const p = palier(lv), count = intro ? 0 : Math.min(kinds, tier === 0 ? 0 : 1 + (p > 1) + (p > 3) + (p > 5) + (p > 7) + (tier >= 3));
+    const p = palier(lv), count = intro ? 0 : Math.min(kinds, 1 + (p > 0) + (p > 2) + (p > 4) + (p > 6) + (tier >= 3));
     const ms = lv; let best = null;
     for (let k = 0; k < TRIES; k++) {
       const shape = shapes[(R() * shapes.length) | 0], st = lv === 1 ? 1 : (R() * STYLES.length) | 0;

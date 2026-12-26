@@ -1,13 +1,16 @@
-// Identifiants de niveau : "c:12" campagne ("c:12:1" première table), "f:3:81273" partie libre, "j:2026-12-25" défi du jour, "o:7" Orbite
+// Identifiants de niveau : "c:12" campagne ("c:12:2" : deuxième table), "f:3:81273" partie libre, "j:2026-12-25" défi du jour, "o:7" Orbite
 import { make, generate, freeSpec, mechanics, fit, tierOf, STYLES, OTHER, rng, hash } from './gen.js';
 import TABLE from './niveaux.js';
-import OLD from './niveaux-1.js';
+import V1 from './niveaux-1.js';
+import V2 from './niveaux-2.js';
 import { orbit } from './orbite.js';
 
 export const dayTier = d => [4, 1, 2, 2, 3, 2, 3][new Date(d + 'T12:00').getDay()];
-export const lvTier = (lv, old) => (old ? OLD : TABLE)[lv - 1]?.tier ?? tierOf(lv);
-function campaign(lv, old) { // old : une partie commencée avec la première table se finit avec elle
-  const e = (old ? OLD : TABLE)[lv - 1];
+// Changer la table des niveaux : garder l'ancienne ici et monter VER. Une partie commencée se finit toujours sur son cube.
+export const VER = 3; const TABLES = { 1: V1, 2: V2, [VER]: TABLE };
+export const lvTier = (lv, v = VER) => (TABLES[v] || TABLE)[lv - 1]?.tier ?? tierOf(lv);
+function campaign(lv, v) {
+  const e = (TABLES[v] || TABLE)[lv - 1];
   if (e) { const { st, sd, ...s } = e, l1 = { cover: .97, deep: .8, wrap: true }; return make({ ...s, ...STYLES[st], ...l1 }, sd); }
   // Après 200 : toujours neuf, au niveau de difficulté le plus haut
   const R = rng(hash('suite', lv)), tier = tierOf(lv), n = [12, 12, 13, 15, 16][tier];
@@ -16,7 +19,7 @@ function campaign(lv, old) { // old : une partie commencée avec la première ta
 }
 export function build(id) {
   const [k, a, b] = id.split(':');
-  if (k === 'c') return campaign(+a, b === '1');
+  if (k === 'c') return campaign(+a, b);
   if (k === 'o') return orbit(+a);
   if (k === 'f') return generate(freeSpec(+a, b), hash('libre', a, b));
   return generate(freeSpec(dayTier(a), 'jour' + a), hash('jour', a));

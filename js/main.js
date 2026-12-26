@@ -1,5 +1,5 @@
 import { Sim, TIERS, UNLOCK, STEP, DIRS } from './gen.js';
-import { load, dayTier, lvTier } from './levels.js';
+import { load, dayTier, lvTier, VER } from './levels.js';
 import { Renderer, GEMS, SKINS, qrot, qmul, qnorm, qaxis } from './render.js';
 import { play, buzz, wakeAudio, setSound, setHaptics, canVibrate } from './audio.js';
 import { THEMES } from './themes.js';
@@ -58,11 +58,11 @@ const slotOf = id => id[0];
 const MODES = { classique: 'Classique', chrono: 'Chrono', parfait: 'Sans faute', zen: 'Zen' };
 
 async function open(id, mode = 'classique', again = false) {
-  const run0 = S.runs[slotOf(id)], first = !again && id[0] === 'c' && run0?.id === id && !run0.v; // partie d'avant les paliers de 20
-  R.setOrbital(id[0] === 'o'); const L = await load(first ? id + ':1' : id), old = !again && S.runs[slotOf(id)], keep = old && old.id === id && old.mode === mode ? old : null;
+  const run0 = S.runs[slotOf(id)], v = !again && id[0] === 'c' && run0?.id === id ? run0.v || 1 : VER; // table de niveaux de la partie en cours
+  R.setOrbital(id[0] === 'o'); const L = await load(v < VER ? `${id}:${v}` : id), old = !again && S.runs[slotOf(id)], keep = old && old.id === id && old.mode === mode ? old : null;
   const lv = id[0] === 'c' ? +id.slice(2) : 0;
   G = {
-    id, mode, L, lv, first, sim: new Sim(L, keep?.sim), max: mode === 'parfait' ? 1 : id[0] === 'o' || mode === 'zen' || S.set.zen || lv === 1 ? Infinity : 3,
+    id, mode, L, lv, v, sim: new Sim(L, keep?.sim), max: mode === 'parfait' ? 1 : id[0] === 'o' || mode === 'zen' || S.set.zen || lv === 1 ? Infinity : 3,
     miss: keep?.miss || 0, lost: keep?.lost || 0, conts: keep?.conts || 0, over: false, armed: false,
     time: mode === 'chrono' ? keep?.time ?? Math.round(20 + L.arrows.length * [2.6, 2.4, 2.2, 2, 1.9][L.spec.tier]) : 0,
   };
@@ -75,7 +75,7 @@ async function open(id, mode = 'classique', again = false) {
   R.states = G.sim.st; R.setLevel(L, G.poses); badges(); R.zoom = 1; R.pan = [0, 0]; R.scale = 1; R.rise = 1;
   return keep;
 }
-const persist = () => { if (!G || G.over || !(G.sim.taps || G.sim.removed)) return; S.runs[slotOf(G.id)] = { id: G.id, mode: G.mode, sim: G.sim.save(), miss: G.miss, lost: G.lost, conts: G.conts, time: G.time, ...(G.lv && !G.first && { v: 2 }), ...(G.orb && { orb: { tray: G.orb.tray, cut: [...G.orb.cut], best: G.orb.best, sum: G.orb.sum } }) }; S.t = Date.now(); store(); };
+const persist = () => { if (!G || G.over || !(G.sim.taps || G.sim.removed)) return; S.runs[slotOf(G.id)] = { id: G.id, mode: G.mode, sim: G.sim.save(), miss: G.miss, lost: G.lost, conts: G.conts, time: G.time, ...(G.lv && { v: G.v }), ...(G.orb && { orb: { tray: G.orb.tray, cut: [...G.orb.cut], best: G.orb.best, sum: G.orb.sum } }) }; S.t = Date.now(); store(); };
 const starsLeft = () => G.max === Infinity ? Infinity : G.max - G.lost;
 const gemsLeft = () => G.L.arrows.filter((a, i) => a.gem && !G.sim.st[i].gone).length;
 
@@ -327,7 +327,7 @@ function win() {
 
 /* ---------- Cadeaux tous les 20 niveaux ---------- */
 function unwrap(x, then) {
-  play('win'); buzz([20, 40, 60]); const neuf = Object.keys(UNLOCK).find(k => UNLOCK[k] === x.l + 1), up = S.lv === x.l + 1 ? `<p class="up"><b>Palier ${x.l / STEP + 1}</b> Les cubes deviennent plus durs.${neuf ? ` Nouveau : ${INTRO[neuf][0].toLowerCase()}.` : ''}</p>` : '';
+  play('win'); buzz([20, 40, 60]); const neuf = Object.keys(UNLOCK).find(k => UNLOCK[k] === x.l + 1 && !S.seen.includes(k)), up = S.lv === x.l + 1 ? `<p class="up"><b>Palier ${x.l / STEP + 1}</b> Les cubes deviennent plus durs.${neuf ? ` Nouveau : ${INTRO[neuf][0].toLowerCase()}.` : ''}</p>` : '';
   if (x.r) { sheet(`<div class="mid"><h2>Cadeau</h2><div class="big">${svg('gift')}</div><p class="bonus">${E.label(x.r)}</p>${up}<button class="cta" id="ok">Continuer</button></div>`, { lock: true }); return on('#ok', then); }
   const t = THEMES.find(q => q.id === x.theme);
   sheet(`<div class="mid"><h2>Tu as gagné</h2><div class="won" style="background:linear-gradient(${t.gl.bgA},${t.gl.bgB});color:${t.ui[0]}">${skinSvg(x.skin, t.gl.arrows)}<b>Thème ${t.nom}</b><b>Flèches ${SKINS[x.skin].nom}</b></div>${up}<button class="cta" id="use">Utiliser</button><button class="sub" id="ok">Plus tard</button></div>`, { lock: true });
@@ -351,8 +351,11 @@ function enter() {
   tween(calm ? 1 : 460, k => { if (g !== G) return; R.scale = .55 + .45 * ease.back(k); R.rise = Math.max(0, Math.min(1, (k - .15) / .5)); R.dirty = true; }, () => { R.scale = R.rise = 1; });
   tip(''); ringReset();
   if (G.orb && !S.seen.includes('orbite')) setTimeout(() => g === G && screen === 'game' && intro('orbite'), 650);
-  else if (L.spec.intro && !S.seen.includes(L.spec.intro)) setTimeout(() => g === G && screen === 'game' && intro(L.spec.intro), 650); else tutorial('start');
+  else if (news(L).length) setTimeout(() => g === G && screen === 'game' && explain(L), 650); else tutorial('start');
 }
+// Tout ce que ce cube contient et qui n'a jamais été expliqué, une fiche à la fois
+const news = L => ['shape', 'two', 'gold', 'ice', 'turns', 'pads', 'locks', 'bombs', 'chain', 'gates'].filter(k => (k === 'shape' ? L.spec.intro === k : L.spec[k]) && !S.seen.includes(k));
+const explain = L => { const k = news(L)[0]; if (k) intro(k, () => explain(L)); };
 async function start(id, mode) {
   if (id[0] === 'c' && !S.set.zen && !E.hearts(S).n && S.runs.c?.id !== id) return noHearts(() => start(id, mode));
   closeSheet(); await open(id, mode); enter();
@@ -376,7 +379,7 @@ function refresh() {
   const h = E.hearts(S), a = C.account(), serieNext = E.SERIE.find(x => x[0] > S.serie.n)[0], col = E.COL.find((x, i) => S.col.n < x[0]) || E.COL.at(-1), pn = E.passNow(S), pz = E.PASS.find(x => pn.p < x[0]) || E.PASS.at(-1), rk = E.rank(S.tro);
   $$('[data-coins]').forEach(e => { e.textContent = S.coins; }); $('#hN').textContent = S.set.zen ? 'Libre' : h.n;
   $('#hT').textContent = S.set.zen || !h.wait ? '' : `${Math.ceil(h.wait / 60000)} min`;
-  const lt = lvTier(S.lv, S.runs.c?.id === 'c:' + S.lv && !S.runs.c.v); $('#playSub').textContent = `Niveau ${S.lv}, ${TIERS[lt].toLowerCase()}`; $('#play').className = 'cta ' + TCLS[lt]; $('#play span').textContent = S.runs.c?.id === 'c:' + S.lv ? 'Reprendre' : 'Jouer'; $('#dayDot').hidden = S.day.last === today(); $('#orbDot').hidden = S.seen.includes('orbite');
+  const lt = lvTier(S.lv, S.runs.c?.id === 'c:' + S.lv ? S.runs.c.v || 1 : VER); $('#playSub').textContent = `Niveau ${S.lv}, ${TIERS[lt].toLowerCase()}`; $('#play').className = 'cta ' + TCLS[lt]; $('#play span').textContent = S.runs.c?.id === 'c:' + S.lv ? 'Reprendre' : 'Jouer'; $('#dayDot').hidden = S.day.last === today(); $('#orbDot').hidden = S.seen.includes('orbite');
   const tile = (id, txt, k, dot) => { const e = $(id); e.querySelector('b').textContent = txt; e.querySelector('u').style.transform = `scaleX(${Math.min(1, k)})`; e.classList.toggle('dot', dot); };
   tile('#tSerie', S.serie.n, S.serie.n / serieNext, false); tile('#tCol', S.col.n, S.col.n / col[0], E.colReady(S) >= 0); tile('#tPass', pn.p, pn.p / pz[0], E.passReady(S) >= 0); tile('#tLigue', S.tro, rk.next ? (S.tro - rk.from) / (rk.next - rk.from) : 1, false);
   $('#gemI').innerHTML = $('#gemH').innerHTML = gemSvg(S.col.set); $('#tLigue svg').style.color = rk.col; $('#acc').hidden = !!a;
@@ -516,7 +519,7 @@ const A = 'M20 76H56V34'; const INTRO = {
   orbite: ['Orbite', 'Chaque flèche sortie prend une place en bas. Trois de la même couleur fusionnent. Si les sept places sont prises, c\'est perdu.', `<g stroke="none"><rect x="4" y="40" width="28" height="34" rx="9" fill="currentColor" opacity=".14"/><rect x="38" y="46" width="28" height="34" rx="9" fill="currentColor" opacity=".14"/><rect x="72" y="40" width="28" height="34" rx="9" fill="currentColor" opacity=".14"/></g><g stroke="#ee8231" stroke-width="7"><path d="M18 66V50M11 55l7-7 7 7M52 72V56M45 61l7-7 7 7M86 66V50M79 55l7-7 7 7"/></g><path d="M30 26Q52 6 74 26" stroke-width="5" stroke-dasharray="1 9"/>`],
   gates: ['Portails', 'Une flèche qui entre dans un portail ressort par l\'autre de la même couleur, dans le sens indiqué.', `<circle cx="28" cy="52" r="20" stroke="#8c4de6"/><circle cx="76" cy="52" r="20" stroke="#8c4de6"/><path d="M4 52H26M78 52H100M90 42L100 52 90 62"/>`],
 };
-function intro(k) { S.seen.push(k); save(); const [t, p, d] = INTRO[k]; sheet(`<div class="mid"><svg class="pic" viewBox="0 0 104 104">${d}</svg><h2>${t}</h2><p>${p}</p><button class="cta" id="ok">Compris</button></div>`, { lock: true }); on('#ok', () => { play('tap'); closeSheet(); }); }
+function intro(k, then) { S.seen.push(k); save(); const [t, p, d] = INTRO[k]; sheet(`<div class="mid"><svg class="pic" viewBox="0 0 104 104">${d}</svg><h2>${t}</h2><p>${p}</p><button class="cta" id="ok">Compris</button></div>`, { lock: true }); on('#ok', () => { play('tap'); closeSheet(); then?.(); }); }
 function tutorial(ev, kind) {
   if (!G.lv || G.lv > 4) return;
   if (G.lv === 1) { if (ev === 'start') tip('Touche une flèche pour la faire sortir'); else if (kind === 'blocked') tip('Quelque chose la bloque, essaie une autre'); else if (G.sim.removed === 1) tip('Glisse le doigt pour tourner le cube'); else if (G.sim.removed === 4) tip(''); }

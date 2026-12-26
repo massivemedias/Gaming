@@ -6,7 +6,7 @@ Jouer : https://massivemedias.github.io/Gaming/
 
 ## Contenu
 
-- 10 paliers de 20 niveaux, de 35 à plus de 350 flèches, puis des niveaux neufs sans fin. À chaque palier la difficulté mesurée saute d'une marche, et le palier finit sur un niveau Cauchemar.
+- 10 paliers de 20 niveaux, de 80 à plus de 350 flèches, puis des niveaux neufs sans fin. Le niveau 1 est déjà moyen à difficile. À chaque palier la difficulté mesurée saute d'une marche, et le palier finit sur un niveau Cauchemar.
 - Jamais d'impasse : chaque cube est prouvé vidable quel que soit l'ordre joué (`sure` dans `js/gen.js`).
 - Presque à chaque palier, une nouvelle mécanique : 11 formes, double pointe, arêtes dorées, glace, aiguillages, cases d'arrêt, cadenas, bombes, flèches numérotées, portails.
 - 3 étoiles par niveau, une de moins par erreur. À zéro : continuer (offert la première fois, puis en pièces) ou abandonner, ce qui coûte un cœur et fait reculer la série.
@@ -25,7 +25,7 @@ Après la première ouverture, le jeu fonctionne sans réseau.
 
 ## Développement
 
-Aucune dépendance, aucune compilation. `js/niveaux-1.js` est la première table de niveaux : elle sert à finir une partie commencée avant les paliers.
+Aucune dépendance, aucune compilation. `js/niveaux-1.js` et `js/niveaux-2.js` sont les tables de niveaux précédentes : elles servent à finir les parties commencées avec elles (voir `VER` dans `js/levels.js`).
 
     npm start                     # http://localhost:8080 (ajouter ?dev pour couper le cache hors ligne)
     npm run verifier              # prouve que chaque niveau se termine, quel que soit l'ordre

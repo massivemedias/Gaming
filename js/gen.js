@@ -431,7 +431,7 @@ export const TIERS = ['Facile', 'Moyen', 'Difficile', 'Extrême', 'Cauchemar'];
 // Niveau où chaque mécanique apparaît
 // Un palier = 20 niveaux : un cadeau à la fin, puis une marche de difficulté et souvent une nouveauté
 export const STEP = 20, palier = lv => Math.floor((lv - 1) / STEP);
-export const UNLOCK = { wrap: 1, shape: 4, two: 8, gold: 14, ice: 21, turns: 31, pads: 41, locks: 61, bombs: 81, chain: 101, gates: 121 };
+export const UNLOCK = { wrap: 1, shape: 2, two: 4, gold: 7, ice: 11, turns: 16, pads: 21, locks: 41, bombs: 61, chain: 81, gates: 101 };
 
 export const STYLES = [
   { len: [2, 5], straight: 1.6 }, { len: [3, 7], straight: .9 }, { len: [4, 11], straight: .5 },
@@ -445,7 +445,7 @@ export function mechanics(R, count, size, has, spec) {
   const amount = { two: 4 * z, gold: 2 + z, ice: 2 * z + 1, turns: 3 * z, pads: 3 * z, locks: 1 + z * .6, bombs: z > 1.4 ? 2 : 1, chain: z > 1.5 ? 2 : 1, gates: z > 1.3 ? 2 : 1 };
   for (let k = 0; k < count && pool.length; k++) { const m = pool.splice((R() * pool.length) | 0, 1)[0]; spec[m] = Math.max(1, Math.round(amount[m])); }
 }
-export const tierOf = lv => { const i = (lv - 1) % STEP + 1, p = palier(lv); return lv < 5 ? 0 : i === 20 ? 4 : i === 10 || (i === 15 && p > 3) ? 3 : i % 5 === 0 || (p > 1 && i === 13) || (p > 4 && i === 8) || (p > 6 && i === 18) ? 2 : 1; };
+export const tierOf = lv => { const i = (lv - 1) % STEP + 1, p = palier(lv); return i === 20 ? 4 : i === 10 || (i === 15 && p > 3) ? 3 : i % 5 === 0 || (p > 1 && i === 13) || (p > 4 && i === 8) || (p > 6 && i === 18) ? 2 : 1; };
 
 export function freeSpec(tier, seed) {
   const R = rng(hash('libre', tier, seed)), n = [5, 7, 9, 11, 14][tier];
