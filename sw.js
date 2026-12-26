@@ -1,6 +1,6 @@
 // Tout le jeu est copié sur l'appareil à la première visite, puis servi sans réseau.
 // Changer VERSION à chaque mise à jour publiée.
-const VERSION = 'decube-9';
+const VERSION = 'decube-10';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/style.css', 'polices/radio-canada-big.woff2',
   'js/main.js', 'js/gen.js', 'js/levels.js', 'js/niveaux.js', 'js/niveaux-1.js', 'js/niveaux-2.js', 'js/orbite.js', 'js/eco.js', 'js/compte.js', 'js/worker.js', 'js/render.js', 'js/audio.js', 'js/themes.js',
   'icones/icone-180.png', 'icones/icone-192.png', 'icones/icone-512.png'];

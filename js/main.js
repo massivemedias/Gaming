@@ -29,6 +29,7 @@ let raf = 0, prev = 0, slow = 0, frames = 0, screen = 'home', touching = false, 
 try { R.dprCap = +localStorage.getItem(KEY + '-dpr') || R.dprCap; R.resize(); } catch { /* valeur par défaut */ }
 function tween(ms, fn, done) { const t = { t: 0, ms, fn, done }; tweens.add(t); wake(); return t; }
 const wake = () => { if (!raf && !document.hidden) { prev = 0; raf = requestAnimationFrame(frame); } };
+let near = false; // cube vu de près : un voile garde le haut de l'écran lisible
 function frame(now) {
   raf = 0; const real = prev ? now - prev : 16.7, dt = Math.min(.05, real / 1000);
   // Si l'appareil peine, on baisse la finesse d'un cran et on s'en souvient pour la prochaine fois
@@ -40,9 +41,10 @@ function frame(now) {
     if (R.upright(1 - Math.exp(-dt * 3.5))) busy = true;
     if (screen === 'home' && !calm && !sheetOn && Math.abs(vel.x) < .4 && now - lastInput < 30000) { R.turn(.3 * dt, 0); titleT += dt; placeTitle(); busy = true; }
   }
+  if (zg) { if (screen !== 'game' || sheetOn) zg = null; else { const r = zg.z / R.zoom, end = Math.abs(Math.log(r)) < .004; zoomAt(end ? r : Math.pow(r, 1 - Math.exp(-dt * 13)), zg.x, zg.y); if (zg.home) R.pan = R.pan.map(v => end ? 0 : v * Math.exp(-dt * 13)); if (end) zg = null; busy = true; } }
   if (R.follow(dt)) busy = true;
   if (R.step(dt)) busy = true;
-  if (R.dirty) { R.draw(); busy = true; }
+  if (R.dirty) { R.draw(); busy = true; const n = screen === 'game' && R.zoom > 1.12; if (n !== near) document.body.classList.toggle('near', near = n); }
   if (busy) raf = requestAnimationFrame(frame); else prev = 0;
 }
 addEventListener('resize', () => { R.resize(); if (G?.orb && screen === 'game') { ringSpots(); V.forEach((v, k) => { [v.x, v.y] = spot(k); }); orbTick(); } if (screen === 'home' && G) frameHome(); wake(); });
@@ -184,12 +186,13 @@ function erase(i) {
   tip(''); badges(); hud(); if (!G.sim.left) return win(); persist(); unstick();
 }
 function wand() {
+  if (S.wand) zoomHome();
   if (!S.wand) return shop('wand'); if (G.orb) { if (!G.orb.tray.length) return tip('L\'anneau est déjà vide', 1500); S.wand--; hud(); save(); return relieve(3); } S.wand--; hud(); const g = G; let n = 0;
   const one = () => { if (g !== G || G.over || !G.sim.left || n++ >= 5) return; const f = G.sim.free().filter(i => G.sim.test(i).kind === 'exit'); if (!f.length) return; combo++; const i = f[(Math.random() * f.length) | 0]; go(i, G.sim.test(i), false); setTimeout(one, 130); };
   one();
 }
 function hint() {
-  if (!S.hint) return shop('hint'); let list = G.sim.free(); if (!list.length) return;
+  if (!S.hint) return shop('hint'); let list = G.sim.free(); if (!list.length) return; zoomHome();
   // Une bombe pressée passe en premier
   let bomb = -1; G.L.arrows.forEach((a, j) => { const s = G.sim.st[j]; if (a.kind === 'bomb' && !s.gone && (bomb < 0 || s.fuse < G.sim.st[bomb].fuse)) bomb = j; });
   if (bomb >= 0) { const want = new Set([bomb]); for (const j of want) { if (G.sim.st[j].gone) continue; const r = G.sim.probe(j); if (r.kind === 'blocked') want.add(r.by); } const l = list.filter(j => want.has(j)); if (l.length) list = l; }
@@ -285,7 +288,7 @@ let hbT; function noHearts(then) { // plus de cœurs : attendre, en recevoir un,
 async function restart() { const { id, mode } = G; delete S.runs[slotOf(id)]; store(); closeSheet(); await open(id, mode, true); enter(); }
 
 function win() {
-  const g = G, L = G.L, tier = L.spec.tier; G.over = true; R.preview(null); tip(''); delete S.runs[slotOf(G.id)];
+  zoomHome(); const g = G, L = G.L, tier = L.spec.tier; G.over = true; R.preview(null); tip(''); delete S.runs[slotOf(G.id)];
   const orbLv = G.orb ? +G.id.slice(2) : 0, stars = Math.max(1, G.conts ? 1 : 3 - G.miss), old = G.lv && S.stars[G.lv]; let coins = E.COINS[tier], next, name, chips = [], bonus = null, present = null;
   const loot = () => { // cristaux, pass et trophées
     S.col.n += G.gems; E.passNow(S).p += E.PASSPT[tier]; S.tro += E.TROPH[tier];
@@ -432,7 +435,7 @@ const PANELS = {
     const inApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent);
     sheet(`${head('Réglages')}${acc ? `<label class="row"><span>Compte Google<small>Partie sauvegardée en ligne</small></span><input id="pseudo" maxlength="20" value="${acc.name.replace(/[&"<>]/g, '')}" aria-label="Prénom affiché dans la ligue"></label>` : '<button class="sub" id="g1" style="margin:0 0 8px">Continuer avec Google</button>'}${sw('sound', 'Sons')}${canVibrate ? sw('haptic', 'Vibrations') : ''}${sw('zen', 'Mode tranquille', 'Erreurs et cœurs illimités, sauf en mode sans faute')}
       <button class="sub" id="thm">Thèmes et flèches</button><h3>Transparence du cube</h3>${seg('sGlass', [[0, 'Opaque'], [1, 'Voilé'], [2, 'Clair']], t.glass)}<h3>Vitesse de rotation</h3>${seg('sSpeed', [[0, 'Lente'], [1, 'Normale'], [2, 'Rapide']], t.speed)}
-      <h3>Gestes</h3><p style="margin:0">Glisse pour tourner, pince pour zoomer, glisse à deux doigts pour déplacer. Garde le doigt sur une flèche pour voir son trajet sans la lancer.</p>
+      <h3>Gestes</h3><p style="margin:0">Glisse pour tourner. Pince, ou touche + et -, pour zoomer. Glisse à deux doigts pour déplacer. À la souris : molette pour zoomer, clic droit pour déplacer. Garde le doigt sur une flèche pour voir son trajet sans la lancer.</p>
       ${inApp ? '' : `<h3>Installer sur le téléphone</h3><p style="margin:0">${ios ? 'Dans Safari : bouton Partager, puis « Sur l\'écran d\'accueil ». Le jeu marche ensuite sans réseau.' : 'Menu du navigateur, puis « Installer l\'application ». Le jeu marche ensuite sans réseau.'}</p>${installEv ? '<button class="sub" id="inst">Installer Dedalo</button>' : ''}`}
       ${screen === 'game' ? '<button class="sub" id="again">Recommencer ce cube</button>' : ''}${acc ? '<button class="sub" id="gout">Se déconnecter</button>' : ''}`);
     on('#thm', () => { play('tap'); PANELS.themes(); }); on('#g1', signIn); on('#gout', () => { C.logout(); refresh(); PANELS.settings(); }); $('#pseudo')?.addEventListener('change', e => { C.rename(e.target.value); save(); });
@@ -522,23 +525,38 @@ const A = 'M20 76H56V34'; const INTRO = {
 function intro(k, then) { S.seen.push(k); save(); const [t, p, d] = INTRO[k]; sheet(`<div class="mid"><svg class="pic" viewBox="0 0 104 104">${d}</svg><h2>${t}</h2><p>${p}</p><button class="cta" id="ok">Compris</button></div>`, { lock: true }); on('#ok', () => { play('tap'); closeSheet(); then?.(); }); }
 function tutorial(ev, kind) {
   if (!G.lv || G.lv > 4) return;
-  if (G.lv === 1) { if (ev === 'start') tip('Touche une flèche pour la faire sortir'); else if (kind === 'blocked') tip('Quelque chose la bloque, essaie une autre'); else if (G.sim.removed === 1) tip('Glisse le doigt pour tourner le cube'); else if (G.sim.removed === 4) tip(''); }
+  if (G.lv === 1) { if (ev === 'start') tip('Touche une flèche pour la faire sortir'); else if (kind === 'blocked') tip('Quelque chose la bloque, essaie une autre'); else if (G.sim.removed === 1) tip('Glisse le doigt pour tourner le cube'); else if (G.sim.removed === 4) tip('Pince, ou touche + et -, pour zoomer'); else if (G.sim.removed === 8) tip(''); }
   else if (G.lv === 3 && ev === 'start') tip('Garde le doigt sur une flèche pour voir son trajet', 5000);
 }
 
 /* ---------- Gestes ---------- */
-const cv = $('#gl'), P = new Map(); let hold = null, holdT, moved = false, last = null;
-const speed = () => [.0058, .0085, .0125][S.set.speed]; let trail = [];
+const cv = $('#gl'), P = new Map(); let hold = null, holdT, moved = false, last = null, slide = false;
+// De près, le cube tourne plus doucement : la surface reste sous le doigt
+const speed = () => { const { fit } = R.cam(), r = R.radius; return [.0058, .0085, .0125][S.set.speed] * Math.min(1, Math.pow((R.camZ - r) / (fit - r), .8)); }; let trail = [];
+/* Zoom : le point visé reste sous le doigt ou le curseur */
+const ZMIN = .6, zmax = () => Math.max(2.5, Math.min(4.6, R.cam().fit / (R.radius * 1.85)));
+let zg = null; // zoom en cours : { z: but, x, y: point visé, home: revient au centre }
+function zoomAt(k, x = R.w / 2, y = R.h / 2) {
+  R.cam(); const d = R.camZ; R.zoom = Math.max(ZMIN, Math.min(zmax(), R.zoom * k)); R.cam(); const e = (R.camZ - d) / R.f * 2 / R.h;
+  R.pan = [R.pan[0] + (x - R.w / 2) * e, R.pan[1] - (y - R.h / 2) * e]; fence(); R.dirty = true;
+}
+const fence = () => { const m = R.radius * Math.min(1, .2 + Math.max(0, R.zoom - 1) * .8); R.pan = R.pan.map(v => Math.max(-m, Math.min(m, v))); };
+function panBy(dx, dy) { R.cam(); const u = (R.camZ - R.radius * .55) / R.f * 2 / R.h; R.pan = [R.pan[0] + dx * u, R.pan[1] - dy * u]; fence(); R.dirty = true; }
+function zoomTo(k, x, y) { // zoom animé, qui marque l'arrêt à la taille normale
+  const a = zg ? zg.z : R.zoom; let z = Math.max(ZMIN, Math.min(zmax(), a * k)); if (Math.abs(a - 1) > .02 && (a - 1) * (z - 1) < 0) z = 1; zg = z === 1 ? { z, home: true } : { z, x, y }; wake();
+}
+function zoomHome() { if (R.zoom > 1.05 || Math.hypot(...R.pan) > R.radius * .1) { zg = { z: 1, home: true }; wake(); } }
 function grab(i) { drop(); if (i < 0) return; hold = { i, g: G }; const p = G.poses[i]; if (!p.tw) { p.lift = 1; R.pose(i); wake(); } holdT = setTimeout(() => { if (!hold || moved) return; hold.long = true; const r = G.sim.probe(i), s = G.sim.st[i]; const q = r.kind === 'blocked' && G.L.arrows[i].two ? G.sim.test(i) : r; const good = q.kind !== 'blocked' && !s.locked && !(s.ice > 0); R.preview({ i, steps: q.steps, rev: q.rev, ok: q.kind === 'exit' && good }); if (q.kind === 'blocked') flash(q.by, R.T.gold, 900); buzz(6); wake(); }, 330); }
 function drop() { clearTimeout(holdT); if (!hold) return; const { i, g, long } = hold; hold = null; if (g !== G) return; const p = G.poses[i]; p.lift = 0; if (!p.gone && !p.tw) R.pose(i); if (long) R.preview(null); wake(); }
 cv.addEventListener('pointerdown', e => {
   wakeAudio(); lastInput = performance.now(); if (sheetOn || !G) return; try { cv.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
   P.set(e.pointerId, [e.clientX, e.clientY]); touching = true; vel.x = vel.y = 0; R.goal = R.q; R.rate = 30;
-  if (P.size === 1) { moved = false; last = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; trail = []; if (!G.over && screen === 'game') grab(R.pick(e.clientX, e.clientY, G.sim.occ)); } else { moved = true; drop(); }
+  if (P.size === 1) { slide = e.button === 2 || e.shiftKey; moved = false; last = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; trail = []; if (!G.over && screen === 'game' && !slide) grab(R.pick(e.clientX, e.clientY, G.sim.occ)); } else { moved = true; zg = null; trail = []; drop(); }
 });
 cv.addEventListener('pointermove', e => {
   const o = P.get(e.pointerId); if (!o) return; const n = [e.clientX, e.clientY];
-  if (P.size === 1) {
+  if (slide && P.size === 1) { if (screen === 'game') { zg = null; panBy(n[0] - o[0], n[1] - o[1]); wake(); } moved = true; }
+  else if (P.size === 1) {
     if (!moved && Math.hypot(n[0] - last.x0, n[1] - last.y0) > 6) { moved = true; drop(); last.x = n[0]; last.y = n[1]; if (G.lv === 1 && G.sim.removed) tip(''); }
     if (moved) {
       const k = speed(), dx = (n[0] - last.x) * k, dy = (n[1] - last.y) * k; R.turn(dx, dy); R.upright(Math.min(.2, (Math.abs(dx) + Math.abs(dy)) * .3));
@@ -546,11 +564,10 @@ cv.addEventListener('pointermove', e => {
     }
   } else if (P.size === 2 && screen === 'game') {
     const other = [...P.entries()].find(([id]) => id !== e.pointerId)[1], d0 = Math.hypot(o[0] - other[0], o[1] - other[1]), d1 = Math.hypot(n[0] - other[0], n[1] - other[1]);
-    zoom(d1 / Math.max(20, d0)); const u = R.camZ / R.f * 2 / R.h; R.pan[0] += (n[0] - o[0]) / 2 * u; R.pan[1] -= (n[1] - o[1]) / 2 * u; const m = R.radius; R.pan = R.pan.map(v => Math.max(-m, Math.min(m, v))); R.dirty = true; wake();
+    zoomAt(Math.max(20, d1) / Math.max(20, d0), (o[0] + other[0]) / 2, (o[1] + other[1]) / 2); panBy((n[0] - o[0]) / 2, (n[1] - o[1]) / 2); wake();
   }
   P.set(e.pointerId, n);
 });
-const zoom = k => { R.zoom = Math.max(.7, Math.min(3.2, R.zoom * k)); if (R.zoom <= 1.02) R.pan = R.pan.map(v => v * .85); R.dirty = true; wake(); };
 function up(e) {
   if (!P.delete(e.pointerId)) return; if (P.size) { const [a] = P.values(); last = { x: a[0], y: a[1], x0: a[0], y0: a[1] }; return; }
   touching = false; lastInput = performance.now();
@@ -559,10 +576,17 @@ function up(e) {
   const h = hold; drop(); if (h && !moved && !h.long && e.type === 'pointerup' && h.g === G) tap(h.i); wake();
 }
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-cv.addEventListener('wheel', e => { e.preventDefault(); if (sheetOn) return; if (e.ctrlKey) { if (screen === 'game') zoom(Math.exp(-e.deltaY * .01)); } else { const c = v => Math.max(-60, Math.min(60, v)); vel.x = vel.y = 0; lastInput = performance.now(); R.turn(-c(e.deltaX) * .006, -c(e.deltaY) * .006); wake(); } }, { passive: false });
+cv.addEventListener('wheel', e => { e.preventDefault(); if (sheetOn || screen !== 'game') return; const v = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1); lastInput = performance.now(); zoomTo(Math.exp(-Math.max(-160, Math.min(160, v)) * (e.ctrlKey ? .01 : .0022)), e.clientX, e.clientY); }, { passive: false });
+// Boutons + et - : un appui avance d'un cran, garder le doigt dessus zoome en continu
+for (const [id, k] of [['#zIn', 1.45], ['#zOut', 1 / 1.45]]) {
+  const b = $(id); let t = 0, rep = 0; const stop = () => { clearTimeout(t); clearInterval(rep); };
+  b.addEventListener('pointerdown', () => { play('tap'); zoomTo(k); t = setTimeout(() => { rep = setInterval(() => zoomTo(Math.pow(k, .22)), 60); }, 320); });
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, stop);
+  b.addEventListener('click', e => { if (e.detail === 0) zoomTo(k); }); // clavier
+}
 for (const n of ['gesturestart', 'gesturechange', 'contextmenu', 'dblclick']) document.addEventListener(n, e => e.preventDefault());
 document.addEventListener('pointerdown', wakeAudio, { capture: true });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (sheetOn && !locked) closeSheet(); else if (screen === 'game' && !sheetOn) home(); } if (screen === 'game' && !sheetOn && e.key.startsWith('Arrow')) { vel.x = { ArrowLeft: -3, ArrowRight: 3 }[e.key] || 0; vel.y = { ArrowUp: -3, ArrowDown: 3 }[e.key] || 0; wake(); } });
+document.addEventListener('keydown', e => { if (screen === 'game' && !sheetOn && !e.ctrlKey && !e.metaKey) { if (e.key === '+' || e.key === '=') zoomTo(1.3); else if (e.key === '-') zoomTo(1 / 1.3); else if (e.key === '0') zoomHome(); } if (e.key === 'Escape') { if (sheetOn && !locked) closeSheet(); else if (screen === 'game' && !sheetOn) home(); } if (screen === 'game' && !sheetOn && e.key.startsWith('Arrow')) { vel.x = { ArrowLeft: -3, ArrowRight: 3 }[e.key] || 0; vel.y = { ArrowUp: -3, ArrowDown: 3 }[e.key] || 0; wake(); } });
 
 /* ---------- Démarrage ---------- */
 function applySet() { setSound(S.set.sound); setHaptics(S.set.haptic); R.glassAlpha = [1, .93, .7][S.set.glass]; R.dirty = true; wake(); }
