@@ -50,6 +50,9 @@ for (let lv = 1; lv <= last; lv++) {
   if (lv <= 5 || lv % 20 === 0 || lv % 20 === 1) row(lv, L, ms);
 }
 for (let lv = 1; lv <= 200; lv++) for (const v of [1, 2]) check(build(`c:${lv}:${v}`), `ancien ${v} ${lv}`); // tables précédentes
+let few = 1e9, fin = 0; for (let lv = 1; lv <= 200; lv++) { const L = build('c:' + lv + ':4'); check(L, 'expert ' + lv); few = Math.min(few, L.arrows.length); if (lv % 20 === 0) fin = L.arrows.length; }
+console.log('expert : au moins', few, 'flèches, niveau 200 :', fin); if (few <= 360) bad++;
+for (let lv = 201; lv <= 212; lv++) check(build('c:' + lv + ':4'), 'suite expert ' + lv);
 for (let lv = 201; lv <= 230; lv++) check(build('c:' + lv), 'suite ' + lv);
 for (let lv = 1; lv <= 120; lv++) { // Orbite : rejoue la solution qui a servi à colorier, l'anneau ne doit jamais déborder
   const L = build('o:' + lv), tray = []; check(L, 'orbite ' + lv); let max = 0;

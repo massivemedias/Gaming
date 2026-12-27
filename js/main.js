@@ -1,5 +1,5 @@
 import { Sim, TIERS, UNLOCK, STEP, DIRS } from './gen.js';
-import { load, dayTier, lvTier, VER } from './levels.js';
+import { load, dayTier, lvTier, VER, EXP } from './levels.js';
 import { Renderer, GEMS, SKINS, qrot, qmul, qnorm, qaxis } from './render.js';
 import { play, buzz, wakeAudio, setSound, setHaptics, canVibrate } from './audio.js';
 import { THEMES } from './themes.js';
@@ -59,9 +59,11 @@ let G = null, lastTick = 0, combo = 0, comboT = 0;
 const slotOf = id => id[0];
 const MODES = { classique: 'Classique', chrono: 'Chrono', parfait: 'Sans faute', zen: 'Zen' };
 
+const table = () => S.set.expert ? EXP : VER, full = (id, v = table()) => id[0] !== 'c' || v === VER ? id : `${id}:${v}`; // niveau de campagne dans la bonne table
+const solo = () => R.setMono(S.set.mono ?? G?.v === EXP);
 async function open(id, mode = 'classique', again = false) {
-  const run0 = S.runs[slotOf(id)], v = !again && id[0] === 'c' && run0?.id === id ? run0.v || 1 : VER; // table de niveaux de la partie en cours
-  R.setOrbital(id[0] === 'o'); const L = await load(v < VER ? `${id}:${v}` : id), old = !again && S.runs[slotOf(id)], keep = old && old.id === id && old.mode === mode ? old : null;
+  const run0 = S.runs[slotOf(id)], v = !again && id[0] === 'c' && run0?.id === id ? run0.v || 1 : table(); // une partie commencée garde son cube
+  R.setOrbital(id[0] === 'o'); const L = await load(full(id, v)), old = !again && S.runs[slotOf(id)], keep = old && old.id === id && old.mode === mode ? old : null;
   const lv = id[0] === 'c' ? +id.slice(2) : 0;
   G = {
     id, mode, L, lv, v, sim: new Sim(L, keep?.sim), max: mode === 'parfait' ? 1 : id[0] === 'o' || mode === 'zen' || S.set.zen || lv === 1 ? Infinity : 3,
@@ -74,7 +76,7 @@ async function open(id, mode = 'classique', again = false) {
   }
   G.gems = L.arrows.filter(a => a.gem).length;
   G.poses = G.sim.st.map(s => ({ off: s.off, slide: 0, rev: false, lift: 0, flash: 0, gone: s.gone, thin: 1 }));
-  R.states = G.sim.st; R.setLevel(L, G.poses); badges(); R.zoom = 1; R.pan = [0, 0]; R.scale = 1; R.rise = 1;
+  if (!lv) G.v = VER; R.states = G.sim.st; solo(); R.setLevel(L, G.poses); badges(); R.zoom = 1; R.pan = [0, 0]; R.scale = 1; R.rise = 1;
   return keep;
 }
 const persist = () => { if (!G || G.over || !(G.sim.taps || G.sim.removed)) return; S.runs[slotOf(G.id)] = { id: G.id, mode: G.mode, sim: G.sim.save(), miss: G.miss, lost: G.lost, conts: G.conts, time: G.time, ...(G.lv && { v: G.v }), ...(G.orb && { orb: { tray: G.orb.tray, cut: [...G.orb.cut], best: G.orb.best, sum: G.orb.sum } }) }; S.t = Date.now(); store(); };
@@ -128,7 +130,7 @@ const cellPos = c => { const q = G.L.g.cells[c]; return [q.px, q.py, q.pz]; };
 function fly(i, r) {
   const p = G.poses[i], S1 = R.slots[i]; p.rev = !!r.rev; p.lift = 0;
   const T = r.rev ? S1.b : S1.f, from = p.slide, { s0 } = R.span(i), total = T.edge - s0 + 9.5 + from, v = 13, a = 95, dur = (-v + Math.sqrt(v * v + 2 * a * (total - from))) / a;
-  const seq = G.sim.seq(i, r.rev), last = seq[seq.length - 1], col = R.T.arrows[G.L.arrows[i].color]; let popped = false; const head0 = R.span(i).s1;
+  const seq = G.sim.seq(i, r.rev), last = seq[seq.length - 1], col = R.tint(i); let popped = false; const head0 = R.span(i).s1;
   run(i, dur * 1000, (q, k, t) => {
     q.slide = from + v * t + a * t * t / 2;
     if (!popped && head0 + q.slide - from > T.edge) { popped = true; const D = DIRS[last.o], c = cellPos(last.c); R.spark([0, 1, 2].map(j => c[j] + D[j] * .5), D, col, 7, 5, 1.1, .15); }
@@ -180,7 +182,7 @@ function unstick() {
 function freed(j, col) { const c = G.sim.cellsOf(j); for (const x of c) R.spark(cellPos(x), DIRS[G.L.g.cells[x].d], col, 4, 2.5, .8, .13); flash(j, col, 500); R.pose(j); play('free'); }
 function gem(i) { if (!G.L.arrows[i].gem) return; const c = G.sim.cellsOf(i), x = c[c.length >> 1], k = GEMS[S.col.set % GEMS.length][1].map(h => [1, 3, 5].map(j => parseInt(h.slice(j, j + 2), 16) / 255)); for (const q of k) R.spark(cellPos(x), DIRS[G.L.g.cells[x].d], q, 6, 5, 1.6, .2); setTimeout(() => play('coin'), 60); const e = $('#gemP'); e.classList.remove('hit'); void e.offsetWidth; e.classList.add('hit'); }
 function erase(i) {
-  R.preview(null); G.armed = false; S.erase--; gem(i); const cells = G.sim.cellsOf(i), col = R.T.arrows[G.L.arrows[i].color], ev = G.sim.remove(i, false);
+  R.preview(null); G.armed = false; S.erase--; gem(i); const cells = G.sim.cellsOf(i), col = R.tint(i), ev = G.sim.remove(i, false);
   run(i, 200, (p, k) => { p.thin = 1 - k; }, p => { p.gone = true; R.pose(i); }); for (const c of cells) R.spark(cellPos(c), DIRS[G.L.g.cells[c].d], col, 6, 3, 1, .17);
   play('free'); buzz(15); for (const j of ev.thawed) freed(j, R.T.ice); if (ev.unlocked >= 0) freed(ev.unlocked, R.T.gold);
   tip(''); badges(); hud(); if (!G.sim.left) return win(); persist(); unstick();
@@ -289,7 +291,7 @@ async function restart() { const { id, mode } = G; delete S.runs[slotOf(id)]; st
 
 function win() {
   zoomHome(); const g = G, L = G.L, tier = L.spec.tier; G.over = true; R.preview(null); tip(''); delete S.runs[slotOf(G.id)];
-  const orbLv = G.orb ? +G.id.slice(2) : 0, stars = Math.max(1, G.conts ? 1 : 3 - G.miss), old = G.lv && S.stars[G.lv]; let coins = E.COINS[tier], next, name, chips = [], bonus = null, present = null;
+  const orbLv = G.orb ? +G.id.slice(2) : 0, stars = Math.max(1, G.conts ? 1 : 3 - G.miss), old = G.lv && S.stars[G.lv]; let coins = E.COINS[tier] * (G.v === EXP ? 2 : 1), next, name, chips = [], bonus = null, present = null;
   const loot = () => { // cristaux, pass et trophées
     S.col.n += G.gems; E.passNow(S).p += E.PASSPT[tier]; S.tro += E.TROPH[tier];
     chips.push(['gem', '+' + G.gems, 'cristaux'], ['ticket', '+' + E.PASSPT[tier], 'pass'], ['cup', '+' + E.TROPH[tier], 'trophées']);
@@ -307,7 +309,7 @@ function win() {
     const k = tier + G.mode; S.free.wins[k] = (S.free.wins[k] || 0) + 1; S.free.seed++; next = `f:${tier}:${S.free.seed}`; name = 'Nouveau cube';
     coins = Math.round(coins * (G.mode === 'chrono' || G.mode === 'parfait' ? .9 : G.mode === 'zen' ? .3 : .6)); if (G.mode !== 'zen') loot();
   }
-  S.coins += coins; save(); if (next) load(next);
+  S.coins += coins; save(); if (next) load(full(next));
   setTimeout(() => {
     if (g !== G) return; play('win'); buzz([20, 40, 20, 40, 60]); vel.x = 2.4;
     if (!calm) { const c = R.center, cs = R.T.arrows; for (let k = 0; k < 120; k++) { const u = [0, 1, 2].map(() => Math.random() * 2 - 1); R.spark(c.map((v, j) => v + u[j] * R.radius * .5), u, cs[k % cs.length], 1, R.radius * 2.6, 2, .3 * R.radius / 4.5); } }
@@ -354,11 +356,11 @@ function enter() {
   tween(calm ? 1 : 460, k => { if (g !== G) return; R.scale = .55 + .45 * ease.back(k); R.rise = Math.max(0, Math.min(1, (k - .15) / .5)); R.dirty = true; }, () => { R.scale = R.rise = 1; });
   tip(''); ringReset();
   if (G.orb && !S.seen.includes('orbite')) setTimeout(() => g === G && screen === 'game' && intro('orbite'), 650);
-  else if (news(L).length) setTimeout(() => g === G && screen === 'game' && explain(L), 650); else tutorial('start');
+  else if (news(L).length || (G.v === EXP && !S.seen.includes('expert'))) setTimeout(() => g === G && screen === 'game' && explain(L), 650); else tutorial('start');
 }
 // Tout ce que ce cube contient et qui n'a jamais été expliqué, une fiche à la fois
 const news = L => ['shape', 'two', 'gold', 'ice', 'turns', 'pads', 'locks', 'bombs', 'chain', 'gates'].filter(k => (k === 'shape' ? L.spec.intro === k : L.spec[k]) && !S.seen.includes(k));
-const explain = L => { const k = news(L)[0]; if (k) intro(k, () => explain(L)); };
+const explain = L => { const k = G.v === EXP && !S.seen.includes('expert') ? 'expert' : news(L)[0]; if (k) intro(k, () => explain(L)); };
 async function start(id, mode) {
   if (id[0] === 'c' && !S.set.zen && !E.hearts(S).n && S.runs.c?.id !== id) return noHearts(() => start(id, mode));
   closeSheet(); await open(id, mode); enter();
@@ -382,7 +384,7 @@ function refresh() {
   const h = E.hearts(S), a = C.account(), serieNext = E.SERIE.find(x => x[0] > S.serie.n)[0], col = E.COL.find((x, i) => S.col.n < x[0]) || E.COL.at(-1), pn = E.passNow(S), pz = E.PASS.find(x => pn.p < x[0]) || E.PASS.at(-1), rk = E.rank(S.tro);
   $$('[data-coins]').forEach(e => { e.textContent = S.coins; }); $('#hN').textContent = S.set.zen ? 'Libre' : h.n;
   $('#hT').textContent = S.set.zen || !h.wait ? '' : `${Math.ceil(h.wait / 60000)} min`;
-  const lt = lvTier(S.lv, S.runs.c?.id === 'c:' + S.lv ? S.runs.c.v || 1 : VER); $('#playSub').textContent = `Niveau ${S.lv}, ${TIERS[lt].toLowerCase()}`; $('#play').className = 'cta ' + TCLS[lt]; $('#play span').textContent = S.runs.c?.id === 'c:' + S.lv ? 'Reprendre' : 'Jouer'; $('#dayDot').hidden = S.day.last === today(); $('#orbDot').hidden = S.seen.includes('orbite');
+  const lt = lvTier(S.lv, S.runs.c?.id === 'c:' + S.lv ? S.runs.c.v || 1 : table()); $('#playSub').textContent = `Niveau ${S.lv}, ${TIERS[lt].toLowerCase()}${S.set.expert ? ', Expert' : ''}`; $('#play').className = 'cta ' + TCLS[lt]; $('#play span').textContent = S.runs.c?.id === 'c:' + S.lv ? 'Reprendre' : 'Jouer'; $('#dayDot').hidden = S.day.last === today(); $('#orbDot').hidden = S.seen.includes('orbite');
   const tile = (id, txt, k, dot) => { const e = $(id); e.querySelector('b').textContent = txt; e.querySelector('u').style.transform = `scaleX(${Math.min(1, k)})`; e.classList.toggle('dot', dot); };
   tile('#tSerie', S.serie.n, S.serie.n / serieNext, false); tile('#tCol', S.col.n, S.col.n / col[0], E.colReady(S) >= 0); tile('#tPass', pn.p, pn.p / pz[0], E.passReady(S) >= 0); tile('#tLigue', S.tro, rk.next ? (S.tro - rk.from) / (rk.next - rk.from) : 1, false);
   $('#gemI').innerHTML = $('#gemH').innerHTML = gemSvg(S.col.set); $('#tLigue svg').style.color = rk.col; $('#acc').hidden = !!a;
@@ -407,10 +409,21 @@ function welcome() {
   on('#g1', signIn); on('#g2', () => { play('tap'); closeSheet(); });
 }
 
+// Avant le tout premier cube
+function choose() {
+  sheet(`<div class="mid"><h2>Choisis ta difficulté</h2><button class="sub pick" id="dN"><b>Normal</b><small>84 flèches pour commencer, en couleurs</small></button><button class="cta pick" id="dX"><b>Expert</b><small>Plus de 360 flèches, toutes de la même couleur</small></button><p>Tu peux changer dans les réglages.</p></div>`);
+  const go = x => { S.set.expert = x; if (x) S.seen.push('expert'); save(); play('tap'); start('c:' + S.lv); }; on('#dN', () => go(false)); on('#dX', () => go(true));
+}
+// Un cube normal est en cours alors que le mode Expert vient d'arriver : on propose, on ne l'efface pas d'office
+const late = () => S.set.expert && !S.seen.includes('expert') && S.runs.c?.id === 'c:' + S.lv && S.runs.c.v !== EXP;
+function finish() {
+  sheet(`<div class="mid"><h2>Mode Expert</h2><p>Plus de 360 flèches par cube, toutes de la même couleur, et des pièces en double.</p><button class="cta" id="dX">Cube Expert maintenant</button><button class="sub" id="dN">Finir mon cube d'abord</button></div>`);
+  const id = 'c:' + S.lv; on('#dX', async () => { play('tap'); S.seen.push('expert'); save(); if (!S.set.zen && !E.hearts(S).n) return noHearts(() => start(id)); closeSheet(); await open(id, 'classique', true); enter(); }); on('#dN', () => { play('tap'); S.seen.push('expert'); save(); start(id); });
+}
 // Niveaux déjà réussis avant l'arrivée des cadeaux : on les remet au retour à l'accueil
 function arrears() { if (sheetOn || screen !== 'home') return; for (let l = STEP; l <= 400; l += STEP) if (S.stars[l]) { const x = E.gift(S, l); if (x) { save(); return unwrap(x, () => { closeSheet(); arrears(); }); } } }
-$('#play').onclick = () => { play('tap'); if (!calm) { play('go', 4); tween(260, k => { titleFly = 9 * k * k; placeTitle(); }, () => { titleFly = 0; }); setTimeout(launch, 170); } else launch(); };
-const launch = () => { if (G?.id === 'c:' + S.lv && !G.over) { R.zoom = 1; enter(); } else start('c:' + S.lv); };
+$('#play').onclick = () => { play('tap'); if (S.set.expert == null || late()) return launch(); if (!calm) { play('go', 4); tween(260, k => { titleFly = 9 * k * k; placeTitle(); }, () => { titleFly = 0; }); setTimeout(launch, 170); } else launch(); };
+const launch = () => { if (S.set.expert == null) return choose(); if (late()) return finish(); if (G?.id === 'c:' + S.lv && !G.over) { R.zoom = 1; enter(); } else start('c:' + S.lv); };
 $('#quit').onclick = () => { play('tap'); home(); };
 $('#bHint').onclick = () => G && !G.over && hint();
 $('#bErase').onclick = () => { if (!G || G.over) return; if (!S.erase) return shop('erase'); G.armed = !G.armed; hud(); tip(G.armed ? 'Touche la flèche à effacer' : ''); };
@@ -434,12 +447,16 @@ const PANELS = {
     const acc = C.account(), t = S.set, sw = (k, n, s = '') => `<button class="row" role="switch" data-k="${k}" aria-checked="${t[k]}"><span>${n}${s ? `<small>${s}</small>` : ''}</span><i class="sw"></i></button>`;
     const inApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent);
     sheet(`${head('Réglages')}${acc ? `<label class="row"><span>Compte Google<small>Partie sauvegardée en ligne</small></span><input id="pseudo" maxlength="20" value="${acc.name.replace(/[&"<>]/g, '')}" aria-label="Prénom affiché dans la ligue"></label>` : '<button class="sub" id="g1" style="margin:0 0 8px">Continuer avec Google</button>'}${sw('sound', 'Sons')}${canVibrate ? sw('haptic', 'Vibrations') : ''}${sw('zen', 'Mode tranquille', 'Erreurs et cœurs illimités, sauf en mode sans faute')}
+      <h3>Difficulté</h3>${seg('sDur', [[0, 'Normal'], [1, 'Expert']], +!!t.expert)}<p style="margin:8px 0 0">Expert : plus de 360 flèches par cube et des pièces en double. Le changement compte à partir du prochain cube.</p>
+      <button class="row" role="switch" id="mono" aria-checked="${!!(t.mono ?? t.expert)}"><span>Une seule couleur de flèches</span><i class="sw"></i></button>
       <button class="sub" id="thm">Thèmes et flèches</button><h3>Transparence du cube</h3>${seg('sGlass', [[0, 'Opaque'], [1, 'Voilé'], [2, 'Clair']], t.glass)}<h3>Vitesse de rotation</h3>${seg('sSpeed', [[0, 'Lente'], [1, 'Normale'], [2, 'Rapide']], t.speed)}
       <h3>Gestes</h3><p style="margin:0">Glisse pour tourner, pince pour zoomer, glisse à deux doigts pour déplacer. Garde le doigt sur une flèche pour voir son trajet sans la lancer.</p>
       ${inApp ? '' : `<h3>Installer sur le téléphone</h3><p style="margin:0">${ios ? 'Dans Safari : bouton Partager, puis « Sur l\'écran d\'accueil ». Le jeu marche ensuite sans réseau.' : 'Menu du navigateur, puis « Installer l\'application ». Le jeu marche ensuite sans réseau.'}</p>${installEv ? '<button class="sub" id="inst">Installer Dedalo</button>' : ''}`}
       ${screen === 'game' ? '<button class="sub" id="again">Recommencer ce cube</button>' : ''}${acc ? '<button class="sub" id="gout">Se déconnecter</button>' : ''}`);
     on('#thm', () => { play('tap'); PANELS.themes(); }); on('#g1', signIn); on('#gout', () => { C.logout(); refresh(); PANELS.settings(); }); $('#pseudo')?.addEventListener('change', e => { C.rename(e.target.value); save(); });
-    on('[role=switch]', e => { const k = e.dataset.k; t[k] = !t[k]; e.setAttribute('aria-checked', t[k]); applySet(); save(); play('tap'); if (k === 'zen' && G && !G.over && G.mode === 'classique') { G.max = t.zen || G.lv === 1 ? Infinity : 3; if (G.max !== Infinity) G.lost = Math.min(G.lost, 2); if (screen === 'game') hud(); } });
+    onSeg('sDur', v => { t.expert = !!+v; if (t.expert) S.seen.push('expert'); $('#mono').setAttribute('aria-checked', !!(t.mono ?? t.expert)); save(); if (screen === 'home' && S.runs.c?.id !== 'c:' + S.lv) open('c:' + S.lv).then(() => { if (screen === 'home') frameHome(); }); });
+    on('#mono', e => { t.mono = !(t.mono ?? t.expert); e.setAttribute('aria-checked', t.mono); solo(); save(); play('tap'); wake(); });
+    on('[data-k]', e => { const k = e.dataset.k; t[k] = !t[k]; e.setAttribute('aria-checked', t[k]); applySet(); save(); play('tap'); if (k === 'zen' && G && !G.over && G.mode === 'classique') { G.max = t.zen || G.lv === 1 ? Infinity : 3; if (G.max !== Infinity) G.lost = Math.min(G.lost, 2); if (screen === 'game') hud(); } });
     onSeg('sGlass', v => { t.glass = +v; applySet(); save(); }); onSeg('sSpeed', v => { t.speed = +v; save(); }); on('#again', restart); on('#inst', () => installEv?.prompt());
   },
   daily() {
@@ -457,7 +474,7 @@ const PANELS = {
   },
   levels(_, page = Math.floor((S.lv - 1) / STEP)) {
     const a = page * STEP + 1; let h = '';
-    for (let l = a; l < a + STEP; l++) { const s = S.stars[l] || 0, ok = l <= S.lv || s || l === a || S.stars[l - 1]; h += `<button data-l="${l}" class="${l === S.lv ? 'cur' : ''} ${TCLS[lvTier(l)]}" ${ok ? '' : 'disabled'} aria-label="Niveau ${l}">${l}${s ? `<i>${svg('star').repeat(s)}</i>` : l % STEP === 0 && !E.gotGift(S, l) ? `<i>${svg('gift')}</i>` : ''}</button>`; }
+    for (let l = a; l < a + STEP; l++) { const s = S.stars[l] || 0, ok = l <= S.lv || s || l === a || S.stars[l - 1]; h += `<button data-l="${l}" class="${l === S.lv ? 'cur' : ''} ${TCLS[lvTier(l, table())]}" ${ok ? '' : 'disabled'} aria-label="Niveau ${l}">${l}${s ? `<i>${svg('star').repeat(s)}</i>` : l % STEP === 0 && !E.gotGift(S, l) ? `<i>${svg('gift')}</i>` : ''}</button>`; }
     sheet(`${head('Niveaux')}<div class="head"><button class="round" id="pv" aria-label="Précédents" ${page ? '' : 'style="visibility:hidden"'}>${svg('back')}</button><b>Palier ${page + 1}<small>${a} à ${a + STEP - 1}</small></b><button class="round" id="nx2" aria-label="Suivants">${svg('next')}</button></div><div class="lv">${h}</div>
       <div class="key"><span><i style="color:#f6a400"></i>Difficile</span><span><i style="color:#e2263f"></i>Extrême</span><span><i style="color:#8a45d6"></i>Cauchemar</span></div><p class="mid">Un thème et des flèches à gagner tous les 20 niveaux. À chaque palier, les cubes deviennent plus durs. Le premier niveau d'un palier est toujours ouvert.</p>`);
     on('#pv', () => PANELS.levels(0, page - 1)); on('#nx2', () => PANELS.levels(0, page + 1)); on('.lv button', e => { play('tap'); const l = +e.dataset.l; if (l > S.lv) { S.lv = l; save(); } start('c:' + l, 'classique'); });
@@ -509,6 +526,7 @@ function shop(k) {
 }
 
 const A = 'M20 76H56V34'; const INTRO = {
+  expert: ['Mode Expert', 'Plus de 360 flèches par cube, toutes de la même couleur, et des pièces en double. Tu peux revenir au mode Normal dans les réglages.', `<path d="M22 84V24M10 38L22 22l12 16M52 84V24M40 38l12-16 12 16M82 84V24M70 38l12-16 12 16" stroke="currentColor" stroke-width="9"/>`],
   wrap: ['Les flèches plient', 'Certaines flèches passent d\'une face à l\'autre. Seule la pointe décide de la sortie.', `<path d="M18 40H58L84 66V92"/><path d="M58 40V14M58 40L18 40" opacity=".2"/>`],
   shape: ['Nouvelles formes', 'Dans un angle rentrant, la flèche grimpe sur le mur au lieu de sortir.', `<path d="M16 84H60V24" /><path d="M46 38L60 22 74 38"/>`],
   two: ['Double pointe', 'Elle peut partir des deux côtés. Un seul doit être libre.', `<path d="M16 52H88M32 36L14 52 32 68M72 36L90 52 72 68"/>`],

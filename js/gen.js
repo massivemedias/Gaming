@@ -151,6 +151,9 @@ function build(spec, seed) {
     l[0].to = l[1].c; l[1].to = l[0].c; l[0].pair = l[1].pair = k;
   }
 
+  // Nœuds (mode Expert) : chaque flèche posée cherche à barrer la route des flèches encore libres
+  const knot = spec.knot || 0, over = knot ? Array.from({ length: g.N }, () => []) : null, shut = [];
+  const bars = c => { let k = 0; for (const j of over[c]) if (!shut[j]) k++; return Math.min(k, 3); };
   const occ = new Int32Array(g.N).fill(-1), park = new Uint8Array(g.N), arrows = [];
   const free = c => occ[c] < 0 && !gad.has(c);
   let empty = g.N - gad.size; const goal = empty * (1 - spec.cover);
@@ -190,7 +193,7 @@ function build(spec, seed) {
         if (g.nx[w] < 0 || t === opp(a)) continue;
         const x = g.nx[w];
         if (!free(x) || used.has(x) || inRay.has(x) || (g.nt[w] !== 0 && !spec.wrap)) continue;
-        const s = (t === a ? spec.straight : 0) - degree(x) * .55 + R() * 1.6 - (g.nt[w] ? .7 : 0);
+        const s = (t === a ? spec.straight : 0) - degree(x) * .55 + R() * 1.6 - (g.nt[w] ? .7 : 0) + (knot ? bars(x) * knot : 0);
         if (s > bs) { bs = s; best = t; }
       }
       if (best < 0) break;
@@ -203,17 +206,18 @@ function build(spec, seed) {
       for (let k = 0; k <= last; k++) park[ray.cells[k].c] = 1;
     }
     arrows.push({ body, ray: ray.cells, exit: ray.exit, pads: ray.pads });
+    if (knot) { for (const s of body) { for (const j of over[s.c]) shut[j] = 1; over[s.c].length = 0; } for (const s of ray.cells) over[s.c].push(i); }
   };
 
   const all = []; for (let c = 0; c < g.N; c++) all.push(c);
   while (empty > goal) {
     let best = null, bs = -1e9;
-    for (let k = 0; k < 26; k++) {
-      const c = (R() * g.N) | 0; if (!free(c)) continue;
+    for (let k = 0; k < (knot ? 60 : 26); k++) {
+      const c = (R() * g.N) | 0; if (!free(c)) continue; const b = knot && bars(c) * knot;
       for (let h = 0; h < 6; h++) {
         if (g.nx[c * 6 + h] < 0) continue;
         const ray = tryHead(c, h); if (!ray) continue;
-        const s = depth[c] * spec.deep + Math.min(ray.cells.length, spec.n * 1.5) * spec.tangle - degree(c) * .3 + R() * 1.5;
+        const s = depth[c] * spec.deep + Math.min(ray.cells.length, spec.n * 1.5) * spec.tangle - degree(c) * .3 + R() * 1.5 + (knot ? (b + bars(g.nx[c * 6 + opp(h)]) * knot) * 2 : 0);
         if (s > bs) { bs = s; best = [c, h, ray]; }
       }
     }
@@ -268,7 +272,8 @@ function decorate(L, spec, R) {
   for (const a of arrows) delete a._r;
 
   // Bombes : la mèche laisse une marge par rapport au nombre minimal de coups requis
-  const blockers = i => { const own = new Set(arrows[i].ray.map(s => s.c)), out = []; arrows.forEach((b, j) => { if (j !== i && b.body.some(s => own.has(s.c))) out.push(j); }); return out; };
+  const owner = new Int32Array(g.N).fill(-1), memo = []; if (spec.bombs) arrows.forEach((a, i) => { for (const s of a.body) owner[s.c] = i; });
+  const blockers = i => memo[i] || (memo[i] = [...new Set(arrows[i].ray.map(s => owner[s.c]))].filter(j => j >= 0 && j !== i).sort((a, b) => a - b));
   const special = new Set();
   for (let k = 0; k < (spec.bombs || 0); k++) {
     const opts = [];

@@ -145,3 +145,4 @@ h1, .dock, .status, .screen .track, .tools, .title { transition: opacity .2s; } 
 .up { margin: 14px 0 0; text-wrap: balance; } .up b { display: block; color: var(--ink); font-size: 19px; }
 .head b small { display: block; font-size: 14px; font-weight: 500; opacity: .7; text-align: center; }
 #game { isolation: isolate; } #game::before { content: ''; position: absolute; z-index: -1; top: 0; left: 50%; width: 100vw; margin-left: -50vw; height: calc(var(--st) + 156px); background: linear-gradient(var(--bg) 66%, transparent); opacity: 0; transition: opacity .25s; pointer-events: none; } .near #game::before { opacity: .94; }
+.pick { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 76px; width: 100%; } .pick b { font-size: 21px; } .pick small { font-size: 14px; font-weight: 600; opacity: .85; }

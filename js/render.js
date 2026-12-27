@@ -289,8 +289,12 @@ export class Renderer {
   }
   setOrbital(v) { if (!!this.orbital === v) return; this.orbital = v; this.margin = v ? 330 : 250; if (this.theme) this.T.arrows = (v ? palette(this.theme.gl) : this.theme.gl.arrows).map(hex); this.toks = []; this.tokens(true); }
   setSkin(id) { const K = SKINS[id] || SKINS.classique; if (K === this.K) return; this.K = K; this.tokens(true); if (this.level) { const b = this.burst; this.setLevel(this.level, this.poses); this.burst = b; } }
+  // Couleur d'une flèche ; en couleur unique, celle du thème qui tranche le plus sur le cube
+  tint(i) { return this.mono && !this.orbital ? this.T.solo : this.T.arrows[this.level.arrows[i].color]; }
+  setMono(v) { v = !!v; if (this.mono === v) return; this.mono = v; if (this.theme && this.level) this.setTheme(this.theme); }
   setTheme(t) {
     this.theme = t; this.T = Object.fromEntries(Object.entries(t.gl).map(([k, v]) => [k, Array.isArray(v) ? v.map(hex) : typeof v === 'string' ? hex(v) : v]));
+    const lum = c => c[0] * .3 + c[1] * .59 + c[2] * .11, g = lum(this.T.glass); this.T.solo = t.gl.arrows.map(hex).sort((a, b) => Math.abs(lum(b) - g) - Math.abs(lum(a) - g))[0];
     this.T.arrows = (this.orbital ? palette(t.gl) : t.gl.arrows).map(hex); this.tokens(true); this.tiles.clear(); this.drawBadges();
     this.key = []; if (this.level) for (let i = 0; i < this.level.arrows.length; i++) this.pose(i);
     this.dirty = true;
@@ -352,7 +356,7 @@ export class Renderer {
     this.dirty = true; if (p.gone) { this.live.delete(i); this.slots[i].n = 0; return; }
     const rest = !p.slide && !(p.flash > 0) && !(p.lift > 0) && !p.rev && (p.thin ?? 1) === 1, key = rest ? `${p.off}|${this.states?.[i]?.ice > 0}|${this.states?.[i]?.locked}` : '';
     if (rest && this.key[i] === key) { this.slots[i].n = this.slots[i].rest; this.live.delete(i); return; }
-    const { T, s0, s1 } = this.span(i); let c = this.T.arrows[ar.color];
+    const { T, s0, s1 } = this.span(i); let c = this.tint(i);
     const st = this.states?.[i];
     if (st?.ice > 0) c = c.map((v, k) => v * .22 + this.T.ice[k] * .78);
     else if (st?.locked && ar.kind === 'lock') c = c.map((v, k) => v * .25 + this.T.lock[k] * .75);
