@@ -1,5 +1,0 @@
-<!doctype html><meta charset="utf-8"><style>body{margin:0}canvas{width:100vw;height:100vh;display:block}</style><canvas id="c"></canvas>
-<script type="module">// Rendu de l'icône avec le moteur du jeu : ouvrir en 1024 x 1024, capturer, puis réduire en 512, 192 et 180
-import { Renderer } from '../js/render.js'; import { THEMES } from '../js/themes.js';
-const R = new Renderer(document.querySelector('#c')); R.dprCap = 4; R.resize(true); R.setTheme({ gl: { ...THEMES[0].gl, gloss: .8, bgA: '#f8dc93', bgB: '#ee8231' } }); R.icon1024(['#2e4552']);
-</script>

@@ -32,6 +32,7 @@ Aucune dépendance, aucune compilation. `js/niveaux-1.js` et `js/niveaux-2.js` s
     npm run verifier              # prouve que chaque niveau se termine, quel que soit l'ordre
     node outils/cuire.mjs                # recalcule la campagne normale (environ 25 minutes)
     node outils/cuire.mjs 70 expert      # recalcule le mode Expert (environ 5 minutes)
+    node outils/logo.mjs                 # redessine le logo et les icônes SVG, met le titre à jour dans index.html
 
 Le nom technique reste `decube` (clé de sauvegarde, cache, identifiant du manifeste, projet Firebase) : le changer effacerait les parties en cours.
 

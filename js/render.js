@@ -200,29 +200,6 @@ function noise() {
   return d;
 }
 
-/* ---------- Le nom, dessiné en traits : « dedalo » ---------- */
-const WORD = { w: .2, hw: .47, hl: .6, h: .22 }, BAR = .6; let WORDW = 0;
-function stroke(pts, z = 0, zz = 0) { // ligne de points à plat, avec tangentes lissées
-  const a = []; let s = 0; pts.forEach((p, i) => { if (i) s += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]); const q = pts[Math.max(0, i - 1)], r = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(r[0] - q[0], r[1] - q[1]) || 1; a.push(s, p[0], p[1], z + zz * i / pts.length, 0, 0, 1, (r[1] - q[1]) / l, -(r[0] - q[0]) / l, 0); });
-  return { a: new Float32Array(a), n: pts.length, jumps: [], end: s };
-}
-function glyphs() {
-  const out = [], arc = (cx, a, b, n = 72) => Array.from({ length: n + 1 }, (_, i) => { const t = a + (b - a) * i / n; return [cx + BAR * Math.cos(t), BAR + BAR * Math.sin(t)]; }), P = Math.PI, put = (l, pts, o = {}) => out.push({ l, T: stroke(pts, o.ring ? 0 : .02, o.zz), ...o }), foot = -.1; let x = 0, l = 0;
-  for (const c of 'dedalo') {
-    const m = x + BAR;
-    if (c === 'l') { put(l, [[x, foot], [x, 2.06]]); x += .66; } else {
-      if (c === 'e') { put(l, [[x + .04, BAR], [x + 1.16, BAR]]); put(l, arc(m, 0, P * 1.74)); } else if (c === 'd') put(l, [...arc(m, P * .12, P * 2), [x + 1.2, l ? 2.06 : 2.42]], { tip: !l, zz: .06 }); // un seul trait : une flèche du jeu, pliée en d
-      else put(l, arc(m, 0, P * 2.02), { ring: true });
-      if (c === 'a') put(l, [[x + 1.2, 1.24], [x + 1.2, foot]]);
-      x += 1.2 + .66 + (l ? 0 : .12);
-    } l++;
-  }
-  WORDW = x - .66; return out;
-}
-function wordColors(T) { // couleurs du thème qui se détachent bien du fond
-  const d = (a, b) => Math.hypot((a[0] - b[0]) * 1.2, (a[1] - b[1]) * 1.6, a[2] - b[2]), ok = T.arrows.slice(0, 5).filter(c => d(c, T.bgA) > .62 && d(c, T.bgB) > .5); return ok.length > 1 ? ok : [...T.arrows].sort((a, b) => d(b, T.bgA) - d(a, T.bgA)).slice(0, 2);
-}
-
 /* ---------- Moteur ---------- */
 export class Renderer {
   constructor(canvas) {
@@ -262,10 +239,10 @@ export class Renderer {
     };
     this.P = { arrow: prog(ARROW_V, ARROW_F), shadow: prog(SHADOW_V, SHADOW_F), glass: prog(GLASS_V, GLASS_F), depth: prog(GLASS_V, DEPTH_F), bg: prog(BG_V, BG_F), spr: prog(SPR_V, SPR_F), pt: prog(PT_V, PT_F) };
     this.va = {}; this.b = {};
-    for (const k of ['arrow', 'shade', 'live', 'liveShade', 'tok', 'word', 'glass', 'spr', 'pt', 'bg']) { this.va[k] = gl.createVertexArray(); this.b[k] = gl.createBuffer(); }
-    this.b.idx = gl.createBuffer(); this.b.idxS = gl.createBuffer(); this.b.idxT = gl.createBuffer(); this.b.idxW = gl.createBuffer(); this.key = []; this.wordK = WORD; this.tokOk = this.titleOk = false;    const attr = (i, n, type, norm, stride, off, div) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, type, norm, stride, off); if (div) gl.vertexAttribDivisor(i, 1); };
+    for (const k of ['arrow', 'shade', 'live', 'liveShade', 'tok', 'glass', 'spr', 'pt', 'bg']) { this.va[k] = gl.createVertexArray(); this.b[k] = gl.createBuffer(); }
+    this.b.idx = gl.createBuffer(); this.b.idxS = gl.createBuffer(); this.b.idxT = gl.createBuffer(); this.key = []; this.tokOk = false;    const attr = (i, n, type, norm, stride, off, div) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, type, norm, stride, off); if (div) gl.vertexAttribDivisor(i, 1); };
     const F = gl.FLOAT, B = gl.BYTE, U = gl.UNSIGNED_BYTE, bind = k => { gl.bindVertexArray(this.va[k]); gl.bindBuffer(gl.ARRAY_BUFFER, this.b[k]); };
-    for (const [va, vb, ix] of [['arrow', 'arrow', 'idx'], ['shade', 'arrow', 'idxS'], ['live', 'live', 'idx'], ['tok', 'tok', 'idxT'], ['word', 'word', 'idxW'], ['liveShade', 'live', 'idxS']]) {
+    for (const [va, vb, ix] of [['arrow', 'arrow', 'idx'], ['shade', 'arrow', 'idxS'], ['live', 'live', 'idx'], ['tok', 'tok', 'idxT'], ['liveShade', 'live', 'idxS']]) {
       gl.bindVertexArray(this.va[va]); gl.bindBuffer(gl.ARRAY_BUFFER, this.b[vb]); attr(0, 3, F, false, V, 0); attr(1, 4, B, true, V, 12); attr(2, 4, B, true, V, 16); attr(3, 1, F, false, V, 20); attr(4, 4, U, true, V, 24); attr(5, 1, F, false, V, 28);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.b[ix]);
     }
@@ -383,17 +360,15 @@ export class Renderer {
         for (let p = 1; p < PV; p++) f32.copyWithin(v0 / 4 + p * 8, v0 / 4, v0 / 4 + 8);
         n++;
       };
-      const K = o.K || this.K, w0 = o.w || K.w, hw = o.w ? w0 * 2.6 : K.hw, hl = o.w ? .3 : K.hl;
+      const K = this.K, w0 = o.w || K.w, hw = o.w ? w0 * 2.6 : K.hw, hl = o.w ? .3 : K.hl;
       const headUp = [[0, 0], [0, .02], [.02, .055], [.06, .085], [hl - .05, hw - .02], [hl - .01, hw], [hl + .03, hw - .06], [hl + .035, w0]];
       let from;
-      if (o.ring) from = s0;
-      else if (two) { for (const [d, w] of headUp) emit(s0 + d, w); from = s0 + hl + .04; }
+      if (two) { for (const [d, w] of headUp) emit(s0 + d, w); from = s0 + hl + .04; }
       else { emit(s0, 0); for (const d of [0, .02, .06, .11, w0]) emit(s0 + d, w0 * Math.sqrt(Math.max(.02, 1 - (1 - d / w0) ** 2))); from = s0 + w0 + .01; }
-      const to = o.ring ? s1 + 1 : o.blunt ? s1 - w0 - .01 : s1 - hl - .04, A = T.a; let lo = 0, hi = T.n;
-      while (lo < hi) { const m = (lo + hi) >> 1; if (A[m * ST] <= from - (o.ring ? 1 : 0)) lo = m + 1; else hi = m; }
+      const to = s1 - hl - .04, A = T.a; let lo = 0, hi = T.n;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (A[m * ST] <= from) lo = m + 1; else hi = m; }
       for (; lo < T.n && A[lo * ST] < to; lo++) emit(A[lo * ST], w0);
-      if (o.ring) ; else if (o.blunt) { for (const d of [w0, .11, .06, .02, 0]) emit(s1 - d * w0 / .18, w0 * Math.sqrt(Math.max(.02, 1 - (1 - Math.min(1, d / .18)) ** 2))); emit(s1, 0); }
-      else for (let k = headUp.length - 1; k >= 0; k--) emit(s1 - headUp[k][0], headUp[k][1]);
+      for (let k = headUp.length - 1; k >= 0; k--) emit(s1 - headUp[k][0], headUp[k][1]);
     }
     S.n = n;
     if (!o.rest) this.live.add(i);
@@ -449,7 +424,7 @@ export class Renderer {
   }
 
   /* --- Jetons de l'anneau (mode Orbite) : une petite flèche par couleur, placée en pixels d'écran --- */
-  tokens(stale) { if (stale) { this.tokOk = this.titleOk = false; this.dirty = true; } }
+  tokens(stale) { if (stale) { this.tokOk = false; this.dirty = true; } }
   buildTokens() {
     const gl = this.gl, N = this.T.arrows.length, T = { a: new Float32Array([0, 0, -.56, 0, 0, 0, 1, 1, 0, 0, 1.12, 0, .56, 0, 0, 0, 1, 1, 0, 0]), n: 2, jumps: [] }, rows = [], live = this.live, sl = this.slots; let n = 0;
     this.live = new Set(); this.slots = this.T.arrows.map(() => ({ cap: 40 })); this.tokAt = [];
@@ -463,28 +438,6 @@ export class Renderer {
     gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.bindVertexArray(this.va.tok); gl.uniform2f(u.uK, this.K.w, this.K.h); gl.uniform1f(u.uSkin, this.K.k); gl.uniform1f(u.uRise, 1); gl.uniform3f(u.uC, 0, 0, 0); gl.uniform4f(u.uP, this.f / this.asp, this.f, -(far + near) / (far - near), -2 * far * near / (far - near));
     for (const t of this.toks) { const [a, n] = this.tokAt[t.c] || [0, 0]; if (n < 2 || t.s < .5) continue; gl.uniform4fv(u.uQ, t.q); gl.uniform1f(u.uS, t.s); gl.uniform4f(u.uCam, t.x - this.w / 2, this.h / 2 - t.y, d, 0); gl.drawElements(gl.TRIANGLES, (n - 1) * (PV - 1) * 6, gl.UNSIGNED_INT, a * (PV - 1) * 6 * 4); }
     gl.enable(gl.BLEND); gl.depthMask(false);
-  }
-  /* --- Le titre et l'icône : des lettres faites des mêmes tubes que les flèches --- */
-  buildTitle() {
-    const gl = this.gl, G = glyphs(), live = this.live, sl = this.slots, K = { ...this.wordK, k: this.K.k }, col = this.titleCols || wordColors(this.T), rows = []; let n = 0;
-    this.live = new Set(); this.slots = G.map(() => ({ cap: 100 })); this.wordAt = [];
-    G.forEach((g, i) => { this.write(i, { T: g.T, s0: 0, s1: g.T.end, c: col[g.l % col.length], wide: 1, a: 1, blunt: !g.tip, ring: g.ring, K }); const S = this.slots[i]; rows.push(S.u8.slice(0, S.n * PV * V)); this.wordAt.push([n, S.n, g]); n += S.n; });
-    this.live = live; this.slots = sl; const all = new Uint8Array(n * PV * V); let o = 0; for (const r of rows) { all.set(r, o); o += r.length; }
-    const idx = []; for (let r = 0; r < n - 1; r++) for (let p = 0; p < PV - 1; p++) { const v = r * PV + p; idx.push(v, v + 1, v + PV, v + 1, v + PV + 1, v + PV); }
-    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, this.b.word); gl.bufferData(gl.ARRAY_BUFFER, all, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.b.idxW); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW); this.titleOk = true;
-  }
-  drawTitle(use, t) { // t : { x, y, w, q, fly, only } en pixels ; only = nombre de lettres à dessiner
-    if (!this.titleOk) this.buildTitle(); const gl = this.gl, d = this.f * this.h / 2, u = use(this.P.arrow), near = d - 900, far = d + 900, W2 = t.only ? 1.2 : WORDW, s = t.w / (W2 + .4), k = (n, m) => gl.drawElements(gl.TRIANGLES, (m - 1) * (PV - 1) * 6, gl.UNSIGNED_INT, n * (PV - 1) * 6 * 4);
-    gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.bindVertexArray(this.va.word); gl.uniform2f(u.uK, this.wordK.w, this.wordK.h); gl.uniform1f(u.uSkin, this.K.k); gl.uniform1f(u.uGloss, this.T.gloss); gl.uniform1f(u.uRise, 1);
-    gl.uniform4f(u.uP, this.f / this.asp, this.f, -(far + near) / (far - near), -2 * far * near / (far - near)); gl.uniform4fv(u.uQ, t.q); gl.uniform1f(u.uS, s); gl.uniform4f(u.uCam, t.x - this.w / 2, this.h / 2 - t.y, d, 0);
-    for (const [a, n, g] of this.wordAt) { if (t.only && g.l >= t.only) continue; gl.uniform3f(u.uC, W2 / 2, 1.02 - (g.tip ? t.fly || 0 : 0), 0); k(a, n); }
-    gl.enable(gl.BLEND); gl.depthMask(false);
-  }
-  icon1024(cols) { // l'icône de l'app : la première lettre, seule
-    const gl = this.gl, T = this.T; this.titleCols = cols.map(hex); this.wordK = { w: .27, hw: .62, hl: .74, h: .3 }; this.titleOk = false; this.cam = () => ({ cam: [0, 0, 10, 0], P: [1, 1, 1, 1] }); this.f = 1 / Math.tan(.25); this.asp = 1;
-    const use = o => { gl.useProgram(o.p); if (o.u.uGr) gl.uniform1f(o.u.uGr, Math.max(1, this.w / 900)); return o.u; }; gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND); gl.depthMask(false); gl.bindVertexArray(this.va.bg); const u = use(this.P.bg);
-    gl.uniform3fv(u.uA, T.bgA); gl.uniform3fv(u.uB, T.bgB); gl.uniform1f(u.uAsp, 1); gl.uniform4f(u.uBlob, .02, -.66, .5, .34); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    this.drawTitle(use, { x: this.w * .488, y: this.h * .512, w: this.w * .42, q: qmul(qaxis(0, 1, 0, -.42), qaxis(1, 0, 0, -.2)), only: 1 });
   }
   unproject(x, y, near = 0) { // pixel d'écran vers le repère du cube, à hauteur du centre (ou plus près de l'œil)
     const { cam } = this.cam(), z = near * this.radius, k = cam[2] - z, iq = [-this.q[0], -this.q[1], -this.q[2], this.q[3]];
@@ -558,7 +511,6 @@ export class Renderer {
         if (this.badges.length > flats) { gl.bindVertexArray(this.va.spr); use(this.P.spr); gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.badges.length); }
       }
     }
-    if (this.title) this.drawTitle(use, this.title);
     if (this.toks.length) this.drawTokens(use);
     if (this.parts.length) {
       const a = new Float32Array(this.parts.length * 8); this.parts.forEach((q, i) => { const k = 1 - q.t / q.l; a.set([...q.p, q.z * (.4 + .6 * k), ...q.c, Math.min(1, k * 2)], i * 8); });

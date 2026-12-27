@@ -39,7 +39,7 @@ function frame(now) {
   if (!touching) {
     if (Math.abs(vel.x) > .03 || Math.abs(vel.y) > .03) { R.turn(vel.x * dt, vel.y * dt); const f = Math.exp(-dt * 2.7); vel.x *= f; vel.y *= f; busy = true; } else vel.x = vel.y = 0;
     if (R.upright(1 - Math.exp(-dt * 3.5))) busy = true;
-    if (screen === 'home' && !calm && !sheetOn && Math.abs(vel.x) < .4 && now - lastInput < 30000) { R.turn(.3 * dt, 0); titleT += dt; placeTitle(); busy = true; }
+    if (screen === 'home' && !calm && !sheetOn && Math.abs(vel.x) < .4 && now - lastInput < 30000) { R.turn(.3 * dt, 0); busy = true; }
   }
   if (zg) { if (screen !== 'game' || sheetOn) zg = null; else { const r = zg.z / R.zoom, end = Math.abs(Math.log(r)) < .004; zoomAt(end ? r : Math.pow(r, 1 - Math.exp(-dt * 13)), zg.x, zg.y); if (zg.home) R.pan = R.pan.map(v => end ? 0 : v * Math.exp(-dt * 13)); if (end) zg = null; busy = true; } }
   if (R.follow(dt)) busy = true;
@@ -349,7 +349,7 @@ function skinSvg(id, c) {
 }
 
 /* ---------- Navigation ---------- */
-function show(n) { screen = n; if (n !== 'home') R.title = null; $$('.screen').forEach(e => e.classList.toggle('on', e.id === n)); }
+function show(n) { screen = n; $$('.screen').forEach(e => e.classList.toggle('on', e.id === n)); }
 function enter() {
   show('game'); hud(); combo = 0; lastTick = performance.now(); R.shift = G.orb ? .1 : -.02; vel.x = vel.y = 0; const g = G, L = G.L;
   R.aim(-1.7, .3); if (calm) R.aim(-.65, .5); else { R.aim(-.65, .5, false); R.rate = 7; }
@@ -365,15 +365,9 @@ async function start(id, mode) {
   if (id[0] === 'c' && !S.set.zen && !E.hearts(S).n && S.runs.c?.id !== id) return noHearts(() => start(id, mode));
   closeSheet(); await open(id, mode); enter();
 }
-// Titre en relief : suit la place du h1, se balance doucement, et sa flèche part quand on touche Jouer
-let titleT = 0, titleFly = 0;
-function placeTitle() {
-  if (screen !== 'home' || document.body.classList.contains('peek')) { R.title = null; return; }
-  const b = $('h1').getBoundingClientRect(), t = titleT; R.title = { x: b.left + b.width / 2, y: b.top + b.height * .54, w: Math.min(b.width * .8, 330, b.height * 3), q: qmul(qaxis(0, 1, 0, calm ? 0 : Math.sin(t * .9) * .16), qaxis(1, 0, 0, -.3 + (calm ? 0 : Math.sin(t * .7) * .05))), fly: titleFly }; R.dirty = true;
-}
 function frameHome() { // centre le cube dans l'espace libre entre le titre et les boutons
   const b = $('#hole').getBoundingClientRect(); R.pan = [0, 0]; R.shift = 0; R.zoom = 1; R.cam(); const px = R.radius * R.f * R.h / 2;
-  R.zoom = Math.max(.3, Math.min(1.2, Math.min(b.height * 1.12, R.w * .98) / 2 * R.camZ / px)); R.cam(); R.shift = (R.h / 2 - (b.top + b.height / 2)) * R.camZ / px; R.dirty = true; placeTitle();
+  R.zoom = Math.max(.3, Math.min(1.2, Math.min(b.height * 1.12, R.w * .98) / 2 * R.camZ / px)); R.cam(); R.shift = (R.h / 2 - (b.top + b.height / 2)) * R.camZ / px; R.dirty = true;
 }
 async function home() {
   closeSheet(); persist(); V = []; R.toks = []; show('home'); tip(''); vel.x = vel.y = 0; lastInput = performance.now(); refresh(); await open('c:' + S.lv); if (screen !== 'home') return;
@@ -423,7 +417,7 @@ function finish() {
 }
 // Niveaux déjà réussis avant l'arrivée des cadeaux : on les remet au retour à l'accueil
 function arrears() { if (sheetOn || screen !== 'home') return; for (let l = STEP; l <= 400; l += STEP) if (S.stars[l]) { const x = E.gift(S, l); if (x) { save(); return unwrap(x, () => { closeSheet(); arrears(); }); } } }
-$('#play').onclick = () => { play('tap'); if (S.set.expert == null || late()) return launch(); if (!calm) { play('go', 4); tween(260, k => { titleFly = 9 * k * k; placeTitle(); }, () => { titleFly = 0; }); setTimeout(launch, 170); } else launch(); };
+$('#play').onclick = () => { play('tap'); if (S.set.expert == null || late()) return launch(); if (!calm) { play('go', 4); const h = $('h1'); h.classList.add('go'); setTimeout(() => h.classList.remove('go'), 900); setTimeout(launch, 170); } else launch(); };
 const launch = () => { if (S.set.expert == null) return choose(); if (late()) return finish(); if (G?.id === 'c:' + S.lv && !G.over) { R.zoom = 1; enter(); } else start('c:' + S.lv); };
 $('#quit').onclick = () => { play('tap'); home(); };
 $('#bHint').onclick = () => G && !G.over && hint();
@@ -432,10 +426,10 @@ $('#bWand').onclick = () => G && !G.over && wand();
 
 /* ---------- Panneaux ---------- */
 let sheetOn = false, locked = false;
-function sheet(html, o = {}) { if (!o.low && $('#sheet').classList.contains('low')) unframe(); $('#sheet').classList.toggle('low', !!o.low); document.body.classList.toggle('peek', !!o.low); placeTitle(); locked = !!o.lock; sheetOn = true; const s = $('#sheet'); s.innerHTML = html; s.scrollTop = 0; s.classList.add('on'); $('#veil').classList.toggle('on', !o.clear); on('#x', () => { play('tap'); closeSheet(); }); wake(); }
+function sheet(html, o = {}) { if (!o.low && $('#sheet').classList.contains('low')) unframe(); $('#sheet').classList.toggle('low', !!o.low); document.body.classList.toggle('peek', !!o.low); locked = !!o.lock; sheetOn = true; const s = $('#sheet'); s.innerHTML = html; s.scrollTop = 0; s.classList.add('on'); $('#veil').classList.toggle('on', !o.clear); on('#x', () => { play('tap'); closeSheet(); }); wake(); }
 // Pendant le choix d'un thème, le cube se place dans la partie visible de l'écran
 function frameTop() { const top = 80, h = R.h - $('#sheet').offsetHeight - top; if (h < 90) return; R.pan = [0, 0]; R.shift = 0; R.zoom = 1; R.cam(); const px = R.radius * R.f * R.h / 2; R.zoom = Math.max(.25, Math.min(h * 1.08, R.w * .98) / 2 * R.camZ / px); R.cam(); R.shift = (R.h / 2 - (top + h / 2)) * R.camZ / px; R.dirty = true; wake(); }
-function unframe() { document.body.classList.remove('peek'); placeTitle(); if (screen === 'home') frameHome(); else { R.shift = G?.orb ? .1 : -.02; R.zoom = 1; R.pan = [0, 0]; } R.dirty = true; }
+function unframe() { document.body.classList.remove('peek'); if (screen === 'home') frameHome(); else { R.shift = G?.orb ? .1 : -.02; R.zoom = 1; R.pan = [0, 0]; } R.dirty = true; }
 function closeSheet() { if ($('#sheet').classList.contains('low')) unframe(); sheetOn = locked = false; $('#sheet').classList.remove('on'); $('#veil').classList.remove('on'); lastTick = performance.now(); refresh(); wake(); }
 $('#veil').onclick = () => { if (!locked) closeSheet(); };
 const on = (s, f) => $$(s).forEach(e => e.addEventListener('click', ev => f(e, ev)));
