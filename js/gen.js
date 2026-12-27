@@ -252,6 +252,82 @@ function build(spec, seed) {
   return { g, gad, arrows, fill: 1 - empty / (g.N - gad.size) };
 }
 
+/* ---------- Tressage (mode Expert) ----------
+   On couvre d'abord tout le cube de longs traits tordus, sans penser aux sorties : les sens restent mélangés partout.
+   Puis on démonte : à chaque tour part un trait dont un bout a la voie libre, et ce bout devient sa pointe. L'ordre
+   de démontage est la solution. On garde pour la fin les bouts déjà libres au départ : il en reste peu
+   (spec.ease en laisse passer, spec.free en fixe la part, spec.mix écarte les pointes voisines de même sens).
+   Si plus rien ne peut partir, on coupe un trait en deux à l'endroit qui débloque. */
+function weave(spec, seed) {
+  const R = rng(seed), g = makeGrid(SHAPES[spec.shape](spec.n)), gad = new Map(), N = g.N, own = new Int32Array(N).fill(-1), P = [];
+  const deg = c => { let k = 0; for (let t = 0; t < 6; t++) { const x = g.nx[c * 6 + t]; if (x >= 0 && own[x] < 0) k++; } return k; };
+  // Avance d'une case depuis c ; d est le sens d'arrivée
+  const step = (c, d) => {
+    let b = -1, bs = -1e9; for (let t = 0; t < 6; t++) {
+      const q = c * 6 + t, x = g.nx[q]; if (x < 0 || own[x] >= 0) continue;
+      const v = R() * 2.2 - deg(x) * .75 + (d < 0 ? 0 : t === d ? spec.straight : 0) - (g.nt[q] ? .8 : 0); if (v > bs) { bs = v; b = t; }
+    } return b;
+  };
+  const order = Array.from({ length: N }, (_, i) => i); for (let i = N - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
+  for (const s0 of order) {
+    if (own[s0] >= 0) continue; const id = P.length, u = R(), long = Math.round(spec.long * (u < .14 ? .35 + R() * .25 : u < .74 ? .65 + R() * .6 : 1.3 + R() * .9));
+    let p = { c: [s0], t: [], a: [] }; own[s0] = id; // cases, sens de départ, sens d'arrivée
+    for (let side = 0; side < 2; side++) {
+      while (p.c.length < Math.max(2, long)) { const c = p.c.at(-1), t = step(c, p.a.length ? p.a.at(-1) : -1); if (t < 0) break; const x = g.nx[c * 6 + t]; p.t.push(t); p.a.push(g.nd[c * 6 + t]); p.c.push(x); own[x] = id; }
+      p = flip(p);
+    }
+    P.push(p);
+  }
+  // Cases isolées : on les accroche au bout d'un trait voisin
+  for (let pass = 0; pass < 2; pass++) P.forEach((p, id) => {
+    if (!p || p.c.length > 1) return; const c = p.c[0];
+    for (let t = 0; t < 6; t++) { const q = c * 6 + t, x = g.nx[q], o = x < 0 ? null : P[own[x]]; if (!o || own[x] === id || (o.c[0] !== x && o.c.at(-1) !== x)) continue; const z = o.c.at(-1) === x ? o : flip(o); z.c.push(c); z.t.push(opp(g.nd[q])); z.a.push(opp(t)); P[own[x]] = z; own[c] = own[x]; P[id] = null; return; }
+  });
+  P.forEach((p, i) => { if (p && p.c.length < 2) { own[p.c[0]] = -1; P[i] = null; } });
+  // Les petits bouts se soudent au bout voisin : on veut de longs traits
+  for (let pass = 0; pass < 3; pass++) P.forEach((p0, id) => {
+    const p1 = P[id]; if (!p1 || p1.c.length > spec.long * .6) return; let best = null, bl = 1e9;
+    for (const p of [p1, flip(p1)]) { const c = p.c.at(-1); for (let t = 0; t < 6; t++) { const q = c * 6 + t, x = g.nx[q], k = x < 0 ? -1 : own[x]; if (k < 0 || k === id || !P[k]) continue; const o = P[k], z = o.c[0] === x ? o : o.c.at(-1) === x ? flip(o) : null; if (!z || z.c.length + p.c.length > spec.long * 1.9) continue; const l = z.c.length + R() * 3; if (l < bl) { bl = l; best = [p, z, t, q, k]; } } }
+    if (best) { const [p, z, t, q, k] = best; P[k] = { c: [...p.c, ...z.c], t: [...p.t, t, ...z.t], a: [...p.a, g.nd[q], ...z.a] }; for (const c of p.c) own[c] = k; P[id] = null; }
+  });
+  const own0 = own.slice(), turn = new Int8Array(N).fill(-1), around = []; // sens des pointes déjà choisies
+  const near = c => around[c] || (around[c] = (() => { const seen = new Set([c]); let f = [c]; for (let k = 0; k < 4; k++) { const n = []; for (const x of f) for (let t = 0; t < 6; t++) { const q = x * 6 + t; if (g.nx[q] >= 0 && !g.nt[q] && !seen.has(g.nx[q])) { seen.add(g.nx[q]); n.push(g.nx[q]); } } f = n; } seen.delete(c); return [...seen]; })());
+  const alike = e => { const c = e.p.c.at(-1), d = e.p.a.at(-1); let k = 0; for (const x of near(c)) if (turn[x] === d) k++; return k; };
+  let left = P.filter(Boolean).length; const over = Array.from({ length: N }, () => []), E = [], ready = [], arrows = []; let holes = N; for (const p of P) if (p) holes -= p.c.length;
+  const aim = (p, id) => { // un bout de trait : sa trajectoire, et combien de cases occupées il lui reste à franchir
+    const r = castRay(g, gad, p.c.at(-1), p.a.at(-1)); if (!r) return null; const mine = new Set(p.c); let k = 0; const w = new Set();
+    for (const s of r.cells) { if (mine.has(s.c)) return null; if (own[s.c] >= 0) { k++; w.add(own[s.c]); } } return { p, id, r, k, deep: w.size };
+  };
+  const add = (p, id, late) => { for (const z of [p, flip(p)]) { const e = aim(z, id); if (!e) continue; if (late) e.deep = first(e.r, z.c); E.push(e); for (const s of e.r.cells) over[s.c].push(e); if (!e.k) ready.push(e); } };
+  P.forEach((p, id) => { if (p) add(p, id); });
+  const first = (r, mine) => { const w = new Set(); for (const s of r.cells) if (own0[s.c] >= 0 && !mine.includes(s.c)) w.add(own0[s.c]); return w.size; }; // ce qui la bloquait au départ
+  let open = Math.max(4, Math.round(left * spec.free)); // flèches libres au départ
+  const go = e => {
+    const p = e.p; turn[p.c.at(-1)] = p.a.at(-1); P[e.id] = null; left--; for (const c of p.c) { own[c] = -1; for (const f of over[c]) if (P[f.id] && --f.k === 0) ready.push(f); }
+    const n = p.c.length; arrows.push({ body: p.c.map((c, j) => ({ c, i: j ? p.a[j - 1] : p.t[0], o: j < n - 1 ? p.t[j] : p.a[n - 2] })), ray: e.r.cells, exit: e.r.exit, pads: 0 });
+  };
+  while (left) {
+    let b = -1, bs = -1; const lax = R() < spec.ease; for (let i = ready.length - 1; i >= 0; i--) { const e = ready[i]; if (!P[e.id] || e.k) { ready[i] = ready[ready.length - 1]; ready.pop(); if (b === ready.length) b = i; continue; } const v = lax ? 300 + R() - alike(e) * .4 : e.deep ? 100 + Math.min(e.deep, 12) + R() * 3 - alike(e) * spec.mix : (open > 0 ? 200 : 20) + R() - alike(e) * spec.mix; if (v > bs) { bs = v; b = i; } }
+    if (b >= 0 && (lax || ready[b].deep || open > 0)) { const e = ready[b]; if (!e.deep) open--; go(e); continue; }
+    // Rien de bloqué au départ ne peut partir : on coupe un trait là où ça libère un bout qui, lui, était bloqué
+    const alive = P.map((p, i) => i).filter(i => P[i]), s0 = (R() * alive.length) | 0; let cut = null, cs = 0;
+    for (let k = 0, seen = 0; k < alive.length && seen < 14; k++) {
+      const id = alive[(k + s0) % alive.length], l = P[id].c.length; if (l < 5) continue;
+      for (const p of [P[id], flip(P[id])]) for (let j = l - 3; j >= 1; j--) {
+        const c = p.c[j], d = p.a[j - 1], x = g.nx[c * 6 + d]; if (x >= 0 && own[x] >= 0) continue;
+        const r = castRay(g, gad, c, d); if (!r || !r.cells.every(s => own[s.c] < 0)) continue; const deep = first(r, p.c.slice(0, j + 1)); if (!deep) continue;
+        const v = Math.min(deep, 6) + Math.min(j, l - 2 - j) * .8 + R(); seen++; if (v > cs) { cs = v; cut = [id, { c: p.c.slice(0, j + 1), t: p.t.slice(0, j), a: p.a.slice(0, j) }, { c: p.c.slice(j + 1), t: p.t.slice(j + 1), a: p.a.slice(j + 1) }]; }
+      }
+    }
+    if (!cut && b >= 0) { go(ready[b]); continue; }
+    if (cut) { const [id, A, B] = cut, k = P.length; P[id] = null; P.push(A, B); left++; for (const c of A.c) own[c] = k; for (const c of B.c) own[c] = k + 1; add(A, k, true); add(B, k + 1, true); continue; }
+    const id = alive[s0]; holes += P[id].c.length; for (const c of P[id].c) { own[c] = -1; for (const f of over[c]) if (P[f.id] && --f.k === 0) ready.push(f); } P[id] = null; left--; // dernier recours : un trou
+  }
+  return { g, gad, arrows, fill: 1 - holes / N };
+}
+// Le même trait parcouru dans l'autre sens
+const flip = p => ({ c: [...p.c].reverse(), t: p.a.map(opp).reverse(), a: p.t.map(opp).reverse() });
+
 /* ---------- Mécaniques spéciales ---------- */
 function decorate(L, spec, R) {
   const { g, gad, arrows } = L, n = arrows.length;
@@ -414,7 +490,7 @@ export function measure(level) {
 
 // Construit un niveau à partir d'une graine déjà choisie : aucun essai, donc rapide sur téléphone
 export function make(spec, sd) {
-  const L = build(spec, sd); decorate(L, spec, rng(hash(sd, 'd'))); paint(L, 5); gems(L, spec, rng(hash(sd, 'g')));
+  const L = (spec.maze ? weave : build)(spec, sd); decorate(L, spec, rng(hash(sd, 'd'))); paint(L, 5); gems(L, spec, rng(hash(sd, 'g')));
   L.spec = spec; L.sd = sd; return L;
 }
 function gems(L, spec, R) { // cristaux à ramasser
@@ -424,7 +500,7 @@ function gems(L, spec, R) { // cristaux à ramasser
 export function generate(spec, seed) {
   let best = null, bs = 1e9;
   for (let k = 0; k < (spec.picks || 3); k++) {
-    const sd = hash(seed, k), L = build(spec, sd), o = measure(L);
+    const sd = hash(seed, k), L = (spec.maze ? weave : build)(spec, sd), o = measure(L);
     if (!o.ok || L.arrows.length < 3) continue;
     const score = o.open + (1 - L.fill) * .8; if (score < bs) { bs = score; best = sd; }
   }

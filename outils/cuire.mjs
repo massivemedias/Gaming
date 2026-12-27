@@ -1,7 +1,7 @@
 // Choisit les 200 niveaux de la campagne : pour chacun, essaie des centaines de cubes et garde
 // celui dont la difficulté mesurée colle à la courbe. Écrit js/niveaux.js. Un processus par cœur.
 // Usage : node outils/cuire.mjs [essais par niveau]          campagne normale, js/niveaux.js
-//         node outils/cuire.mjs [essais par niveau] expert   mode Expert, js/niveaux-expert.js
+//         node outils/cuire.mjs [essais par niveau] expert   mode Expert, js/niveaux-expert-2.js
 import { writeFileSync, readFileSync } from 'fs';
 import { spawn } from 'child_process';
 import { cpus, tmpdir } from 'os';
@@ -15,17 +15,17 @@ export const base = lv => { const p = palier(lv), a = line(p ? p * STEP + 14 : 1
 export const target = lv => base(lv) * MULT[tierOf(lv)];
 // Expert : toujours plus de 350 flèches, environ 500 au milieu (comme « Cube Away » vers le niveau 110), 650 à la fin
 const PLUS = [1, 1, 1.06, 1.12, 1.2], count = lv => { const p = palier(lv); return (400 + 15.5 * p + 7 * ((lv - 1) % STEP) / (STEP - 1)) * PLUS[tierOf(lv)]; };
-const LONG = STYLES.map((_, i) => [4.4, 5.6, 7.6, 5.4, 8.6, 4.7][i]); // longueur moyenne d'une flèche, par style
 const AREA = Object.fromEntries(Object.keys(SHAPES).map(k => [k, makeGrid(SHAPES[k](20)).N / 400])); // cases pour n = 1
+const OPEN = [.09, .09, .075, .062, .05]; // part de flèches libres pendant la partie ; l'original tourne autour de 12 %
 function expert(lv, recent) {
-  const tier = tierOf(lv), want = count(lv), R = rng(hash('expert', lv)), p = palier(lv); let best = null;
-  const known = m => lv >= UNLOCK[m], kinds = Object.keys(UNLOCK).filter(k => !['wrap', 'shape'].includes(k) && known(k)).length, nk = Math.min(kinds, 1 + (p > 1) + (p > 3) + (p > 6) + (tier >= 3));
-  const all = []; for (const shape of Object.keys(SHAPES)) for (const st of [0, 5, 0, 1, 3]) { const n = Math.round(Math.sqrt(want * LONG[st] / .92 / AREA[shape])); if (n <= 23 && (shape === 'cube' ? recent.at(-1) !== 'cube' : !recent.slice(-3).includes(shape))) all.push([shape, st, n]); }
+  const tier = tierOf(lv), want = count(lv), R = rng(hash('tresse', lv)), p = palier(lv), open = OPEN[tier] - p * .0015; let best = null;
+  const known = m => ['ice', 'locks', 'bombs', 'chain'].includes(m) && lv >= UNLOCK[m], nk = Math.max(0, tier - 1); // les niveaux ordinaires restent purs, comme l'original
+  const all = []; for (const shape of Object.keys(SHAPES)) for (const long of [9, 10, 11, 12]) { const n = Math.round(Math.sqrt(want * long * .74 / AREA[shape])); if (n <= 29 && (shape === 'cube' || !recent.slice(-3).includes(shape))) for (let k = 0; k < (shape === 'cube' ? 5 : 1); k++) all.push([shape, long, n]); }
   for (let k = 0; k < TRIES; k++) {
-    const [shape, st, n0] = all[(R() * all.length) | 0], n = Math.min(24, n0 + ((R() * 3) | 0) - 1);
-    const spec = fit({ tier, n, shape, cover: .97, ...STYLES[st], deep: .8, tangle: +(.6 + R() * .8).toFixed(2), wrap: true, knot: 1 }); mechanics(rng(hash('x', lv, k % 5)), nk, n, known, spec);
-    const sd = hash('nx', lv, k), L = make(spec, sd), m = measure(L), a = L.arrows.length; if (!m.ok || L.fill < .84 || a < 365 || !sure(L)) continue;
-    const err = Math.abs(a - want) / want * 2 + m.open * 2.5 + (1 - L.fill) * .5; if (!best || err < best.err) best = { err, spec, sd, bits: m.bits, open: m.open, count: a, fill: L.fill, st };
+    const [shape, long, n0] = all[(R() * all.length) | 0], n = Math.min(29, n0 + ((R() * 3) | 0) - 1);
+    const spec = fit({ tier, n, shape, maze: 1, long, straight: +(R() * .5 - .2).toFixed(2), free: +(R() * .1).toFixed(3), mix: 6, ease: +(R() * .5).toFixed(2) }); mechanics(rng(hash('t', lv, k % 5)), nk, n, known, spec);
+    const sd = hash('nt', lv, k), L = make(spec, sd), m = measure(L), a = L.arrows.length; if (!m.ok || L.fill < .95 || a < 365 || !sure(L)) continue;
+    const err = Math.abs(a - want) / want * 1.5 + Math.abs(m.open - open) * 14; if (!best || err < best.err) best = { err, spec, sd, bits: m.bits, open: m.open, count: a, fill: L.fill };
   }
   return { best, want, tier };
 }
@@ -33,12 +33,12 @@ if (only === undefined) {
   const file = fileURLToPath(import.meta.url), todo = Array.from({ length: 200 / STEP }, (_, i) => 200 / STEP - 1 - i); // les plus longs d'abord
   const next = async () => { while (todo.length) { const p = todo.shift(); await new Promise((r, ko) => spawn(process.execPath, [file, TRIES, EXPERT ? 'expert' : 'normal', p], { stdio: 'inherit' }).on('exit', c => c ? ko(new Error('palier ' + p)) : r())); } };
   await Promise.all(cpus().map(next)); const all = Array.from({ length: 200 / STEP }, (_, p) => JSON.parse(readFileSync(part(p)))).flat();
-  writeFileSync(new URL(EXPERT ? '../js/niveaux-expert.js' : '../js/niveaux.js', import.meta.url), '// Généré par outils/cuire.mjs, ne pas modifier à la main\nexport default [\n' + all.join(',\n') + '\n];\n');
+  writeFileSync(new URL(EXPERT ? '../js/niveaux-expert-2.js' : '../js/niveaux.js', import.meta.url), '// Généré par outils/cuire.mjs, ne pas modifier à la main\nexport default [\n' + all.join(',\n') + '\n];\n');
 } else {
   const lines = [], recent = [];
   for (let lv = only * STEP + 1; lv <= (+only + 1) * STEP; lv++) {
     if (EXPERT) {
-      const { best: b, want, tier } = expert(lv, recent), { len, straight, cover, deep, wrap, ...keep } = b.spec; recent.push(b.spec.shape); lines.push(JSON.stringify({ ...keep, st: b.st, sd: b.sd }));
+      const { best: b, want, tier } = expert(lv, recent); recent.push(b.spec.shape); lines.push(JSON.stringify({ ...b.spec, sd: b.sd }));
       console.log(String(lv).padStart(3), 'T' + tier, b.spec.shape.padEnd(8), 'n' + b.spec.n, b.count, '/', want | 0, 'fl  bits', b.bits | 0, 'libres', (b.open * 100).toFixed(1) + '%', 'plein', b.fill.toFixed(2)); continue;
     }
     const tier = tierOf(lv), want = target(lv), R = rng(hash('cuisson', lv)), intro = Object.keys(UNLOCK).find(k => UNLOCK[k] === lv && lv > 1);

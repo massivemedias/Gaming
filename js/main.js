@@ -60,7 +60,7 @@ const slotOf = id => id[0];
 const MODES = { classique: 'Classique', chrono: 'Chrono', parfait: 'Sans faute', zen: 'Zen' };
 
 const table = () => S.set.expert ? EXP : VER, full = (id, v = table()) => id[0] !== 'c' || v === VER ? id : `${id}:${v}`; // niveau de campagne dans la bonne table
-const solo = () => R.setMono(S.set.mono ?? G?.v === EXP);
+const solo = () => R.setMono(S.set.mono ?? G?.v > VER);
 async function open(id, mode = 'classique', again = false) {
   const run0 = S.runs[slotOf(id)], v = !again && id[0] === 'c' && run0?.id === id ? run0.v || 1 : table(); // une partie commencée garde son cube
   R.setOrbital(id[0] === 'o'); const L = await load(full(id, v)), old = !again && S.runs[slotOf(id)], keep = old && old.id === id && old.mode === mode ? old : null;
@@ -291,7 +291,7 @@ async function restart() { const { id, mode } = G; delete S.runs[slotOf(id)]; st
 
 function win() {
   zoomHome(); const g = G, L = G.L, tier = L.spec.tier; G.over = true; R.preview(null); tip(''); delete S.runs[slotOf(G.id)];
-  const orbLv = G.orb ? +G.id.slice(2) : 0, stars = Math.max(1, G.conts ? 1 : 3 - G.miss), old = G.lv && S.stars[G.lv]; let coins = E.COINS[tier] * (G.v === EXP ? 2 : 1), next, name, chips = [], bonus = null, present = null;
+  const orbLv = G.orb ? +G.id.slice(2) : 0, stars = Math.max(1, G.conts ? 1 : 3 - G.miss), old = G.lv && S.stars[G.lv]; let coins = E.COINS[tier] * (G.v > VER ? 2 : 1), next, name, chips = [], bonus = null, present = null;
   const loot = () => { // cristaux, pass et trophées
     S.col.n += G.gems; E.passNow(S).p += E.PASSPT[tier]; S.tro += E.TROPH[tier];
     chips.push(['gem', '+' + G.gems, 'cristaux'], ['ticket', '+' + E.PASSPT[tier], 'pass'], ['cup', '+' + E.TROPH[tier], 'trophées']);
@@ -356,11 +356,11 @@ function enter() {
   tween(calm ? 1 : 460, k => { if (g !== G) return; R.scale = .55 + .45 * ease.back(k); R.rise = Math.max(0, Math.min(1, (k - .15) / .5)); R.dirty = true; }, () => { R.scale = R.rise = 1; });
   tip(''); ringReset();
   if (G.orb && !S.seen.includes('orbite')) setTimeout(() => g === G && screen === 'game' && intro('orbite'), 650);
-  else if (news(L).length || (G.v === EXP && !S.seen.includes('expert'))) setTimeout(() => g === G && screen === 'game' && explain(L), 650); else tutorial('start');
+  else if (news(L).length || (G.v > VER && !S.seen.includes('expert'))) setTimeout(() => g === G && screen === 'game' && explain(L), 650); else tutorial('start');
 }
 // Tout ce que ce cube contient et qui n'a jamais été expliqué, une fiche à la fois
 const news = L => ['shape', 'two', 'gold', 'ice', 'turns', 'pads', 'locks', 'bombs', 'chain', 'gates'].filter(k => (k === 'shape' ? L.spec.intro === k : L.spec[k]) && !S.seen.includes(k));
-const explain = L => { const k = G.v === EXP && !S.seen.includes('expert') ? 'expert' : news(L)[0]; if (k) intro(k, () => explain(L)); };
+const explain = L => { const k = G.v > VER && !S.seen.includes('expert') ? 'expert' : news(L)[0]; if (k) intro(k, () => explain(L)); };
 async function start(id, mode) {
   if (id[0] === 'c' && !S.set.zen && !E.hearts(S).n && S.runs.c?.id !== id) return noHearts(() => start(id, mode));
   closeSheet(); await open(id, mode); enter();
@@ -412,13 +412,14 @@ function welcome() {
 // Avant le tout premier cube
 function choose() {
   sheet(`<div class="mid"><h2>Choisis ta difficulté</h2><button class="sub pick" id="dN"><b>Normal</b><small>84 flèches pour commencer, en couleurs</small></button><button class="cta pick" id="dX"><b>Expert</b><small>Plus de 360 flèches, toutes de la même couleur</small></button><p>Tu peux changer dans les réglages.</p></div>`);
-  const go = x => { S.set.expert = x; if (x) S.seen.push('expert'); save(); play('tap'); start('c:' + S.lv); }; on('#dN', () => go(false)); on('#dX', () => go(true));
+  const go = x => { S.set.expert = x; if (x) S.seen.push('expert', 'tresse'); save(); play('tap'); start('c:' + S.lv); }; on('#dN', () => go(false)); on('#dX', () => go(true));
 }
-// Un cube normal est en cours alors que le mode Expert vient d'arriver : on propose, on ne l'efface pas d'office
-const late = () => S.set.expert && !S.seen.includes('expert') && S.runs.c?.id === 'c:' + S.lv && S.runs.c.v !== EXP;
+// Un ancien cube est en cours alors que de nouveaux cubes Expert viennent d'arriver : on propose, on n'efface rien d'office
+const late = () => S.set.expert && !S.seen.includes('tresse') && S.runs.c?.id === 'c:' + S.lv && S.runs.c.v !== EXP;
 function finish() {
-  sheet(`<div class="mid"><h2>Mode Expert</h2><p>Plus de 360 flèches par cube, toutes de la même couleur, et des pièces en double.</p><button class="cta" id="dX">Cube Expert maintenant</button><button class="sub" id="dN">Finir mon cube d'abord</button></div>`);
-  const id = 'c:' + S.lv; on('#dX', async () => { play('tap'); S.seen.push('expert'); save(); if (!S.set.zen && !E.hearts(S).n) return noHearts(() => start(id)); closeSheet(); await open(id, 'classique', true); enter(); }); on('#dN', () => { play('tap'); S.seen.push('expert'); save(); start(id); });
+  sheet(`<div class="mid"><h2>Nouveaux cubes Expert</h2><p>Les flèches sont tordues, mélangées dans tous les sens, et presque toutes bloquées. Beaucoup plus dur.</p><button class="cta" id="dX">Nouveau cube maintenant</button><button class="sub" id="dN">Finir mon cube d'abord</button></div>`);
+  const id = 'c:' + S.lv, ok = () => { play('tap'); S.seen.push('expert', 'tresse'); save(); };
+  on('#dX', async () => { ok(); if (!S.set.zen && !E.hearts(S).n) return noHearts(() => start(id)); closeSheet(); await open(id, 'classique', true); enter(); }); on('#dN', () => { ok(); start(id); });
 }
 // Niveaux déjà réussis avant l'arrivée des cadeaux : on les remet au retour à l'accueil
 function arrears() { if (sheetOn || screen !== 'home') return; for (let l = STEP; l <= 400; l += STEP) if (S.stars[l]) { const x = E.gift(S, l); if (x) { save(); return unwrap(x, () => { closeSheet(); arrears(); }); } } }
@@ -447,14 +448,14 @@ const PANELS = {
     const acc = C.account(), t = S.set, sw = (k, n, s = '') => `<button class="row" role="switch" data-k="${k}" aria-checked="${t[k]}"><span>${n}${s ? `<small>${s}</small>` : ''}</span><i class="sw"></i></button>`;
     const inApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iPhone|iPad/.test(navigator.userAgent);
     sheet(`${head('Réglages')}${acc ? `<label class="row"><span>Compte Google<small>Partie sauvegardée en ligne</small></span><input id="pseudo" maxlength="20" value="${acc.name.replace(/[&"<>]/g, '')}" aria-label="Prénom affiché dans la ligue"></label>` : '<button class="sub" id="g1" style="margin:0 0 8px">Continuer avec Google</button>'}${sw('sound', 'Sons')}${canVibrate ? sw('haptic', 'Vibrations') : ''}${sw('zen', 'Mode tranquille', 'Erreurs et cœurs illimités, sauf en mode sans faute')}
-      <h3>Difficulté</h3>${seg('sDur', [[0, 'Normal'], [1, 'Expert']], +!!t.expert)}<p style="margin:8px 0 0">Expert : plus de 360 flèches par cube et des pièces en double. Le changement compte à partir du prochain cube.</p>
+      <h3>Difficulté</h3>${seg('sDur', [[0, 'Normal'], [1, 'Expert']], +!!t.expert)}<p style="margin:8px 0 0">Expert : plus de 360 flèches tordues et emmêlées par cube, et des pièces en double. Le changement compte à partir du prochain cube.</p>
       <button class="row" role="switch" id="mono" aria-checked="${!!(t.mono ?? t.expert)}"><span>Une seule couleur de flèches</span><i class="sw"></i></button>
       <button class="sub" id="thm">Thèmes et flèches</button><h3>Transparence du cube</h3>${seg('sGlass', [[0, 'Opaque'], [1, 'Voilé'], [2, 'Clair']], t.glass)}<h3>Vitesse de rotation</h3>${seg('sSpeed', [[0, 'Lente'], [1, 'Normale'], [2, 'Rapide']], t.speed)}
       <h3>Gestes</h3><p style="margin:0">Glisse pour tourner, pince pour zoomer, glisse à deux doigts pour déplacer. Garde le doigt sur une flèche pour voir son trajet sans la lancer.</p>
       ${inApp ? '' : `<h3>Installer sur le téléphone</h3><p style="margin:0">${ios ? 'Dans Safari : bouton Partager, puis « Sur l\'écran d\'accueil ». Le jeu marche ensuite sans réseau.' : 'Menu du navigateur, puis « Installer l\'application ». Le jeu marche ensuite sans réseau.'}</p>${installEv ? '<button class="sub" id="inst">Installer Dedalo</button>' : ''}`}
       ${screen === 'game' ? '<button class="sub" id="again">Recommencer ce cube</button>' : ''}${acc ? '<button class="sub" id="gout">Se déconnecter</button>' : ''}`);
     on('#thm', () => { play('tap'); PANELS.themes(); }); on('#g1', signIn); on('#gout', () => { C.logout(); refresh(); PANELS.settings(); }); $('#pseudo')?.addEventListener('change', e => { C.rename(e.target.value); save(); });
-    onSeg('sDur', v => { t.expert = !!+v; if (t.expert) S.seen.push('expert'); $('#mono').setAttribute('aria-checked', !!(t.mono ?? t.expert)); save(); if (screen === 'home' && S.runs.c?.id !== 'c:' + S.lv) open('c:' + S.lv).then(() => { if (screen === 'home') frameHome(); }); });
+    onSeg('sDur', v => { t.expert = !!+v; if (t.expert) S.seen.push('expert', 'tresse'); $('#mono').setAttribute('aria-checked', !!(t.mono ?? t.expert)); save(); if (screen === 'home' && S.runs.c?.id !== 'c:' + S.lv) open('c:' + S.lv).then(() => { if (screen === 'home') frameHome(); }); });
     on('#mono', e => { t.mono = !(t.mono ?? t.expert); e.setAttribute('aria-checked', t.mono); solo(); save(); play('tap'); wake(); });
     on('[data-k]', e => { const k = e.dataset.k; t[k] = !t[k]; e.setAttribute('aria-checked', t[k]); applySet(); save(); play('tap'); if (k === 'zen' && G && !G.over && G.mode === 'classique') { G.max = t.zen || G.lv === 1 ? Infinity : 3; if (G.max !== Infinity) G.lost = Math.min(G.lost, 2); if (screen === 'game') hud(); } });
     onSeg('sGlass', v => { t.glass = +v; applySet(); save(); }); onSeg('sSpeed', v => { t.speed = +v; save(); }); on('#again', restart); on('#inst', () => installEv?.prompt());
@@ -526,7 +527,7 @@ function shop(k) {
 }
 
 const A = 'M20 76H56V34'; const INTRO = {
-  expert: ['Mode Expert', 'Plus de 360 flèches par cube, toutes de la même couleur, et des pièces en double. Tu peux revenir au mode Normal dans les réglages.', `<path d="M22 84V24M10 38L22 22l12 16M52 84V24M40 38l12-16 12 16M82 84V24M70 38l12-16 12 16" stroke="currentColor" stroke-width="9"/>`],
+  expert: ['Mode Expert', 'Plus de 360 flèches par cube, tordues, emmêlées et toutes de la même couleur. Les pièces comptent double. Tu peux revenir au mode Normal dans les réglages.', `<path d="M22 84V24M10 38L22 22l12 16M52 84V24M40 38l12-16 12 16M82 84V24M70 38l12-16 12 16" stroke="currentColor" stroke-width="9"/>`],
   wrap: ['Les flèches plient', 'Certaines flèches passent d\'une face à l\'autre. Seule la pointe décide de la sortie.', `<path d="M18 40H58L84 66V92"/><path d="M58 40V14M58 40L18 40" opacity=".2"/>`],
   shape: ['Nouvelles formes', 'Dans un angle rentrant, la flèche grimpe sur le mur au lieu de sortir.', `<path d="M16 84H60V24" /><path d="M46 38L60 22 74 38"/>`],
   two: ['Double pointe', 'Elle peut partir des deux côtés. Un seul doit être libre.', `<path d="M16 52H88M32 36L14 52 32 68M72 36L90 52 72 68"/>`],

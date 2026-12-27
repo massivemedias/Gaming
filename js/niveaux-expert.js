@@ -1,4 +1,4 @@
-// Généré par outils/cuire.mjs, ne pas modifier à la main
+// Premier mode Expert, gardé pour finir les parties commencées avec lui. Ne pas modifier.
 export default [
 {"tier":1,"n":17,"shape":"brique","tangle":1.22,"knot":1,"st":0,"sd":1169700847},
 {"tier":1,"n":19,"shape":"marche","tangle":0.6,"knot":1,"st":5,"sd":3030824696},
