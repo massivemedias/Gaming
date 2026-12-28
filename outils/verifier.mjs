@@ -40,7 +40,7 @@ function check(L, name) {
   if (sigs.has(sig) && !name.startsWith('ancien')) { console.log('DOUBLON', name, sigs.get(sig)); bad++; }
   sigs.set(sig, name);
 }
-const MECH = ['two', 'gold', 'ice', 'turns', 'pads', 'locks', 'bombs', 'chain', 'gates'];
+const MECH = ['two', 'gold', 'ice', 'turns', 'pads', 'locks', 'bombs', 'chain', 'gates', 'cross'];
 const row = (n, L, ms) => console.log(String(n).padEnd(12), TIERS[L.spec.tier].padEnd(10), L.spec.shape.padEnd(8), 'n' + String(L.spec.n).padEnd(3), String(L.arrows.length).padStart(4) + ' flèches', 'effort ' + String(Math.round(measure(L).bits)).padStart(4), ms.toFixed(0).padStart(4) + 'ms', MECH.filter(m => L.spec[m]).join(' '));
 for (let lv = 1; lv <= last; lv++) {
   const t = performance.now(), L = build('c:' + lv), ms = performance.now() - t; worst = Math.max(worst, ms); check(L, 'niveau ' + lv);
@@ -50,9 +50,9 @@ for (let lv = 1; lv <= last; lv++) {
   if (lv <= 5 || lv % 20 === 0 || lv % 20 === 1) row(lv, L, ms);
 }
 for (let lv = 1; lv <= 200; lv++) for (const v of [1, 2]) check(build(`c:${lv}:${v}`), `ancien ${v} ${lv}`); // tables précédentes
-let few = 1e9, fin = 0; for (let lv = 1; lv <= 200; lv++) { const L = build('c:' + lv + ':5'); check(L, 'expert ' + lv); if (lv % 7 === 0) check(build('c:' + lv + ':4'), 'ancien expert ' + lv); few = Math.min(few, L.arrows.length); if (lv % 20 === 0) fin = L.arrows.length; }
+let few = 1e9, fin = 0; for (let lv = 1; lv <= 200; lv++) { const L = build('c:' + lv + ':6'); check(L, 'expert ' + lv); if (lv % 7 === 0) { check(build('c:' + lv + ':5'), 'ancien expert ' + lv); check(build('c:' + lv + ':4'), 'premier expert ' + lv); } few = Math.min(few, L.arrows.length); if (lv % 20 === 0) fin = L.arrows.length; }
 console.log('expert : au moins', few, 'flèches, niveau 200 :', fin); if (few <= 360) bad++;
-for (let lv = 201; lv <= 212; lv++) check(build('c:' + lv + ':5'), 'suite expert ' + lv);
+for (let lv = 201; lv <= 212; lv++) { check(build('c:' + lv + ':6'), 'suite expert ' + lv); check(build('c:' + lv + ':5'), 'ancienne suite ' + lv); }
 for (let lv = 201; lv <= 230; lv++) check(build('c:' + lv), 'suite ' + lv);
 for (let lv = 1; lv <= 120; lv++) { // Orbite : rejoue la solution qui a servi à colorier, l'anneau ne doit jamais déborder
   const L = build('o:' + lv), tray = []; check(L, 'orbite ' + lv); let max = 0;

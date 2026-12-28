@@ -257,9 +257,14 @@ function build(spec, seed) {
    Puis on démonte : à chaque tour part un trait dont un bout a la voie libre, et ce bout devient sa pointe. L'ordre
    de démontage est la solution. On garde pour la fin les bouts déjà libres au départ : il en reste peu
    (spec.ease en laisse passer, spec.free en fixe la part, spec.mix écarte les pointes voisines de même sens).
-   Si plus rien ne peut partir, on coupe un trait en deux à l'endroit qui débloque. */
+   Si plus rien ne peut partir, on coupe un trait en deux à l'endroit qui débloque.
+   spec.cross : un trait peut en enjamber un autre (tout droit, en travers). Celui qui part le premier passe dessus ;
+   celui du dessous reste coincé tant que l'autre est là. L'ordre de démontage reste donc une solution. */
 function weave(spec, seed) {
   const R = rng(seed), g = makeGrid(SHAPES[spec.shape](spec.n)), gad = new Map(), N = g.N, own = new Int32Array(N).fill(-1), P = [];
+  const own2 = new Int32Array(N).fill(-1), twice = new Uint8Array(N), X = spec.cross || 0; // second passage sur une case enjambée
+  const move = (c, a, b) => { if (own[c] === a) own[c] = b; else if (own2[c] === a) own2[c] = b; };
+  const drop = (c, a) => { if (own[c] === a) { own[c] = own2[c]; own2[c] = -1; } else if (own2[c] === a) own2[c] = -1; };
   const deg = c => { let k = 0; for (let t = 0; t < 6; t++) { const x = g.nx[c * 6 + t]; if (x >= 0 && own[x] < 0) k++; } return k; };
   // Avance d'une case depuis c ; d est le sens d'arrivée
   const step = (c, d) => {
@@ -267,6 +272,38 @@ function weave(spec, seed) {
       const q = c * 6 + t, x = g.nx[q]; if (x < 0 || own[x] >= 0) continue;
       const v = R() * 2.2 - deg(x) * .75 + (d < 0 ? 0 : t === d ? spec.straight : 0) - (g.nt[q] ? .8 : 0); if (v > bs) { bs = v; b = t; }
     } return b;
+  };
+  // Tressage : par une case où un trait va tout droit, on en fait passer un autre en travers, en coupant ses deux voisins
+  // au bon endroit puis en les raccordant par-dessus (ou par-dessous). spec.cross : croisements visés par trait.
+  const braid = () => {
+    let want = Math.round(X * P.filter(Boolean).length);
+    const part = (p, i, j) => ({ c: p.c.slice(i, j + 1), t: p.t.slice(i, j), a: p.a.slice(i, j) });
+    // Les façons de couper le trait de la case n pour qu'un morceau s'y termine
+    const ends = n => {
+      const id = own[n], p = P[id], j = p.c.indexOf(n), l = p.c.length, out = [];
+      for (const [take, rest, tip] of [[() => part(p, 0, j), () => part(p, j + 1, l - 1), j + 1], [() => flip(part(p, j, l - 1)), () => part(p, 0, j - 1), j - 1]]) {
+        const left = tip > j ? l - 1 - j : j; if (left === 1 || (left && twice[p.c[tip]])) continue; out.push({ id, p: take(), rest: left ? rest() : null, left });
+      }
+      return out;
+    };
+    for (let pass = 0; pass < 3 && want > 0; pass++) for (const x of order) {
+      const o = own[x]; if (want <= 0) break; if (o < 0 || twice[x]) continue;
+      const k = P[o].c.indexOf(x); if (k < 1 || k > P[o].c.length - 2 || P[o].a[k - 1] !== P[o].t[k]) continue;
+      let close = false; for (let t = 0; t < 6; t++) { const z = g.nx[x * 6 + t]; if (z >= 0 && twice[z]) close = true; } if (close) continue;
+      for (let d = 0; d < 6; d++) {
+        const q = x * 6 + d, n = g.nx[q], e = opp(d), m = g.nx[x * 6 + e]; if (d >> 1 === P[o].t[k] >> 1 || n < 0 || m < 0 || g.nt[q] || g.nt[x * 6 + e]) continue;
+        if (own[n] < 0 || own[m] < 0 || own[n] === o || own[m] === o || own[n] === own[m] || twice[n] || twice[m]) continue;
+        let best = null, bs = 1e9; for (const A of ends(n)) for (const B of ends(m)) {
+          const len = A.p.c.length + 1 + B.p.c.length, short = v => v && v < 4 ? 4 - v : 0;
+          const v = Math.abs(len - spec.long * 1.2) + (short(A.left) + short(B.left)) * 3 + R() * 2; if (v < bs && len <= spec.long * 2.4 && !A.p.c.some(c => B.p.c.includes(c))) { bs = v; best = [A, B]; }
+        }
+        if (!best) continue;
+        const [A, B] = best, C = flip(B.p), id = P.length;
+        P.push({ c: [...A.p.c, x, ...C.c], t: [...A.p.t, e, e, ...C.t], a: [...A.p.a, g.nd[n * 6 + e], g.nd[x * 6 + e], ...C.a] });
+        for (const c of A.p.c) move(c, A.id, id); for (const c of C.c) move(c, B.id, id);
+        P[A.id] = A.rest; P[B.id] = B.rest; own2[x] = id; twice[x] = 1; want--; break;
+      }
+    }
   };
   const order = Array.from({ length: N }, (_, i) => i); for (let i = N - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
   for (const s0 of order) {
@@ -283,27 +320,28 @@ function weave(spec, seed) {
     if (!p || p.c.length > 1) return; const c = p.c[0];
     for (let t = 0; t < 6; t++) { const q = c * 6 + t, x = g.nx[q], o = x < 0 ? null : P[own[x]]; if (!o || own[x] === id || (o.c[0] !== x && o.c.at(-1) !== x)) continue; const z = o.c.at(-1) === x ? o : flip(o); z.c.push(c); z.t.push(opp(g.nd[q])); z.a.push(opp(t)); P[own[x]] = z; own[c] = own[x]; P[id] = null; return; }
   });
+  if (X) braid();
   P.forEach((p, i) => { if (p && p.c.length < 2) { own[p.c[0]] = -1; P[i] = null; } });
   // Les petits bouts se soudent au bout voisin : on veut de longs traits
   for (let pass = 0; pass < 3; pass++) P.forEach((p0, id) => {
     const p1 = P[id]; if (!p1 || p1.c.length > spec.long * .6) return; let best = null, bl = 1e9;
-    for (const p of [p1, flip(p1)]) { const c = p.c.at(-1); for (let t = 0; t < 6; t++) { const q = c * 6 + t, x = g.nx[q], k = x < 0 ? -1 : own[x]; if (k < 0 || k === id || !P[k]) continue; const o = P[k], z = o.c[0] === x ? o : o.c.at(-1) === x ? flip(o) : null; if (!z || z.c.length + p.c.length > spec.long * 1.9) continue; const l = z.c.length + R() * 3; if (l < bl) { bl = l; best = [p, z, t, q, k]; } } }
-    if (best) { const [p, z, t, q, k] = best; P[k] = { c: [...p.c, ...z.c], t: [...p.t, t, ...z.t], a: [...p.a, g.nd[q], ...z.a] }; for (const c of p.c) own[c] = k; P[id] = null; }
+    for (const p of [p1, flip(p1)]) { const c = p.c.at(-1); for (let t = 0; t < 6; t++) { const q = c * 6 + t, x = g.nx[q], k = x < 0 ? -1 : own[x]; if (k < 0 || k === id || !P[k]) continue; const o = P[k], z = o.c[0] === x ? o : o.c.at(-1) === x ? flip(o) : null; if (!z || z.c.length + p.c.length > spec.long * 1.9 || (X && z.c.some(c => p.c.includes(c)))) continue; const l = z.c.length + R() * 3; if (l < bl) { bl = l; best = [p, z, t, q, k]; } } }
+    if (best) { const [p, z, t, q, k] = best; P[k] = { c: [...p.c, ...z.c], t: [...p.t, t, ...z.t], a: [...p.a, g.nd[q], ...z.a] }; for (const c of p.c) move(c, id, k); P[id] = null; }
   });
-  const own0 = own.slice(), turn = new Int8Array(N).fill(-1), around = []; // sens des pointes déjà choisies
+  const own0 = own.slice(), own02 = own2.slice(), turn = new Int8Array(N).fill(-1), around = []; // sens des pointes déjà choisies
   const near = c => around[c] || (around[c] = (() => { const seen = new Set([c]); let f = [c]; for (let k = 0; k < 4; k++) { const n = []; for (const x of f) for (let t = 0; t < 6; t++) { const q = x * 6 + t; if (g.nx[q] >= 0 && !g.nt[q] && !seen.has(g.nx[q])) { seen.add(g.nx[q]); n.push(g.nx[q]); } } f = n; } seen.delete(c); return [...seen]; })());
   const alike = e => { const c = e.p.c.at(-1), d = e.p.a.at(-1); let k = 0; for (const x of near(c)) if (turn[x] === d) k++; return k; };
-  let left = P.filter(Boolean).length; const over = Array.from({ length: N }, () => []), E = [], ready = [], arrows = []; let holes = N; for (const p of P) if (p) holes -= p.c.length;
+  let left = P.filter(Boolean).length; const over = Array.from({ length: N }, () => []), E = [], ready = [], arrows = [];
   const aim = (p, id) => { // un bout de trait : sa trajectoire, et combien de cases occupées il lui reste à franchir
     const r = castRay(g, gad, p.c.at(-1), p.a.at(-1)); if (!r) return null; const mine = new Set(p.c); let k = 0; const w = new Set();
-    for (const s of r.cells) { if (mine.has(s.c)) return null; if (own[s.c] >= 0) { k++; w.add(own[s.c]); } } return { p, id, r, k, deep: w.size };
+    for (const s of r.cells) { if (mine.has(s.c)) return null; if (own[s.c] >= 0) { k++; w.add(own[s.c]); } if (own2[s.c] >= 0) { k++; w.add(own2[s.c]); } } return { p, id, r, k, deep: w.size };
   };
   const add = (p, id, late) => { for (const z of [p, flip(p)]) { const e = aim(z, id); if (!e) continue; if (late) e.deep = first(e.r, z.c); E.push(e); for (const s of e.r.cells) over[s.c].push(e); if (!e.k) ready.push(e); } };
   P.forEach((p, id) => { if (p) add(p, id); });
-  const first = (r, mine) => { const w = new Set(); for (const s of r.cells) if (own0[s.c] >= 0 && !mine.includes(s.c)) w.add(own0[s.c]); return w.size; }; // ce qui la bloquait au départ
+  const first = (r, mine) => { const w = new Set(); for (const s of r.cells) if (!mine.includes(s.c)) for (const o of [own0[s.c], own02[s.c]]) if (o >= 0) w.add(o); return w.size; }; // ce qui la bloquait au départ
   let open = Math.max(4, Math.round(left * spec.free)); // flèches libres au départ
   const go = e => {
-    const p = e.p; turn[p.c.at(-1)] = p.a.at(-1); P[e.id] = null; left--; for (const c of p.c) { own[c] = -1; for (const f of over[c]) if (P[f.id] && --f.k === 0) ready.push(f); }
+    const p = e.p; turn[p.c.at(-1)] = p.a.at(-1); P[e.id] = null; left--; for (const c of p.c) { drop(c, e.id); for (const f of over[c]) if (P[f.id] && --f.k === 0) ready.push(f); }
     const n = p.c.length; arrows.push({ body: p.c.map((c, j) => ({ c, i: j ? p.a[j - 1] : p.t[0], o: j < n - 1 ? p.t[j] : p.a[n - 2] })), ray: e.r.cells, exit: e.r.exit, pads: 0 });
   };
   while (left) {
@@ -314,16 +352,19 @@ function weave(spec, seed) {
     for (let k = 0, seen = 0; k < alive.length && seen < 14; k++) {
       const id = alive[(k + s0) % alive.length], l = P[id].c.length; if (l < 5) continue;
       for (const p of [P[id], flip(P[id])]) for (let j = l - 3; j >= 1; j--) {
-        const c = p.c[j], d = p.a[j - 1], x = g.nx[c * 6 + d]; if (x >= 0 && own[x] >= 0) continue;
+        const c = p.c[j], d = p.a[j - 1], x = g.nx[c * 6 + d]; if ((x >= 0 && own[x] >= 0) || twice[c] || twice[p.c[j + 1]]) continue;
         const r = castRay(g, gad, c, d); if (!r || !r.cells.every(s => own[s.c] < 0)) continue; const deep = first(r, p.c.slice(0, j + 1)); if (!deep) continue;
         const v = Math.min(deep, 6) + Math.min(j, l - 2 - j) * .8 + R(); seen++; if (v > cs) { cs = v; cut = [id, { c: p.c.slice(0, j + 1), t: p.t.slice(0, j), a: p.a.slice(0, j) }, { c: p.c.slice(j + 1), t: p.t.slice(j + 1), a: p.a.slice(j + 1) }]; }
       }
     }
     if (!cut && b >= 0) { go(ready[b]); continue; }
-    if (cut) { const [id, A, B] = cut, k = P.length; P[id] = null; P.push(A, B); left++; for (const c of A.c) own[c] = k; for (const c of B.c) own[c] = k + 1; add(A, k, true); add(B, k + 1, true); continue; }
-    const id = alive[s0]; holes += P[id].c.length; for (const c of P[id].c) { own[c] = -1; for (const f of over[c]) if (P[f.id] && --f.k === 0) ready.push(f); } P[id] = null; left--; // dernier recours : un trou
+    if (cut) { const [id, A, B] = cut, k = P.length; P[id] = null; P.push(A, B); left++; for (const c of A.c) move(c, id, k); for (const c of B.c) move(c, id, k + 1); add(A, k, true); add(B, k + 1, true); continue; }
+    const id = alive[s0]; for (const c of P[id].c) { drop(c, id); for (const f of over[c]) if (P[f.id] && --f.k === 0) ready.push(f); } P[id] = null; left--; // dernier recours : un trou
   }
-  return { g, gad, arrows, fill: 1 - holes / N };
+  // Sur chaque case enjambée, la flèche qui part en dernier passe dessous (s.u : celle qui est dessus)
+  const first0 = new Int32Array(N).fill(-1); let covered = 0;
+  arrows.forEach((a, i) => { for (const s of a.body) { const j = first0[s.c]; if (j < 0) { first0[s.c] = i; covered++; } else s.u = j; } });
+  return { g, gad, arrows, fill: covered / N };
 }
 // Le même trait parcouru dans l'autre sens
 const flip = p => ({ c: [...p.c].reverse(), t: p.a.map(opp).reverse(), a: p.t.map(opp).reverse() });
@@ -349,7 +390,7 @@ function decorate(L, spec, R) {
 
   // Bombes : la mèche laisse une marge par rapport au nombre minimal de coups requis
   const owner = new Int32Array(g.N).fill(-1), memo = []; if (spec.bombs) arrows.forEach((a, i) => { for (const s of a.body) owner[s.c] = i; });
-  const blockers = i => memo[i] || (memo[i] = [...new Set(arrows[i].ray.map(s => owner[s.c]))].filter(j => j >= 0 && j !== i).sort((a, b) => a - b));
+  const blockers = i => memo[i] || (memo[i] = [...new Set([...arrows[i].ray.map(s => owner[s.c]), ...arrows[i].body.map(s => s.u ?? -1)])].filter(j => j >= 0 && j !== i).sort((a, b) => a - b));
   const special = new Set();
   for (let k = 0; k < (spec.bombs || 0); k++) {
     const opts = [];
@@ -397,13 +438,21 @@ function paint(L, k) { // couleurs différentes entre voisines
 export class Sim {
   constructor(level, saved) {
     this.L = level; this.n = level.arrows.length;
-    this.occ = new Int32Array(level.g.N).fill(-1);
+    this.occ = new Int32Array(level.g.N).fill(-1); this.low = this.occ.slice(); // flèche visible, et celle qui passe dessous
+    this.below = level.arrows.map(() => []); level.arrows.forEach((a, i) => { for (const s of a.body) if (s.u !== undefined && !this.below[s.u].includes(i)) this.below[s.u].push(i); });
     this.pads = new Set([...level.gad.values()].filter(x => x.type === 'pad').map(x => x.c));
     this.removed = 0; this.taps = 0;
     this.st = this.init();
     if (saved?.st.length === this.n) { saved.st.forEach((x, i) => { const s = this.st[i]; if (x === 0) s.gone = true; else if (x !== 1) [s.off, s.locked, s.ice, s.fuse] = [x[0], !!x[1], x[2], x[3]]; }); this.removed = saved.removed; this.taps = saved.taps; }
-    this.st.forEach((s, i) => { if (!s.gone) for (const c of this.cellsOf(i)) this.occ[c] = i; });
+    this.st.forEach((s, i) => { if (!s.gone) this.put(i); });
   }
+  put(i) {
+    const o = this.st[i].off;
+    for (const s of this.seq(i).slice(o, o + this.L.arrows[i].body.length)) { const c = s.c; if (this.occ[c] < 0) this.occ[c] = i; else if (s.u !== undefined) this.low[c] = i; else { this.low[c] = this.occ[c]; this.occ[c] = i; } }
+  }
+  lift(i) { for (const c of this.cellsOf(i)) if (this.occ[c] === i) { this.occ[c] = this.low[c]; this.low[c] = -1; } else if (this.low[c] === i) this.low[c] = -1; }
+  // La flèche encore en place qui passe par-dessus celle-ci, ou -1
+  held(i) { for (const s of this.L.arrows[i].body) if (s.u !== undefined && !this.st[s.u].gone) return s.u; return -1; }
   // Sauvegarde compacte : 0 partie, 1 intacte, sinon [décalage, verrou, glace, mèche]
   save() { const z = this.init(); return { st: this.st.map((s, i) => s.gone ? 0 : s.off === 0 && s.locked === z[i].locked && s.ice === z[i].ice && s.fuse === z[i].fuse ? 1 : [s.off, +s.locked, s.ice, s.fuse]), removed: this.removed, taps: this.taps }; }
   init() { return this.L.arrows.map(a => ({ off: 0, gone: false, locked: a.kind === 'lock' || (a.kind === 'num' && a.num > 1), ice: a.kind === 'ice' ? a.need : 0, fuse: a.kind === 'bomb' ? a.fuse : 0 })); }
@@ -415,6 +464,7 @@ export class Sim {
   cellsOf(i) { const o = this.st[i].off; return this.seq(i).slice(o, o + this.L.arrows[i].body.length).map(s => s.c); }
   // Que se passe-t-il si on lance la flèche ? `steps` est le nombre de cases parcourues.
   probe(i, rev = false) {
+    const h = this.held(i); if (h >= 0) return { kind: 'blocked', steps: 0, by: h, rev, held: true };
     const s = this.seq(i, rev), len = this.L.arrows[i].body.length, from = (rev ? 0 : this.st[i].off) + len;
     for (let k = from; k < s.length; k++) {
       const by = this.occ[s[k].c];
@@ -435,14 +485,14 @@ export class Sim {
   canGo(i) { const k = this.test(i).kind; return k === 'exit' || k === 'park'; }
   free() { const o = []; for (let i = 0; i < this.n; i++) if (!this.st[i].gone && this.canGo(i)) o.push(i); return o; }
   park(i, steps) {
-    for (const c of this.cellsOf(i)) this.occ[c] = -1;
+    this.lift(i);
     this.st[i].off += steps;
-    for (const c of this.cellsOf(i)) this.occ[c] = i;
+    this.put(i);
     return this.tick();
   }
   remove(i, counts = true) {
     const ev = { thawed: [], unlocked: -1, boom: -1 };
-    for (const c of this.cellsOf(i)) this.occ[c] = -1;
+    this.lift(i);
     this.st[i].gone = true; this.removed++;
     for (let j = 0; j < this.n; j++) { const s = this.st[j]; if (!s.gone && s.ice > 0 && --s.ice === 0) ev.thawed.push(j); }
     const a = this.L.arrows[i];
@@ -459,7 +509,7 @@ export class Sim {
   // Coups nécessaires pour sortir cette flèche, tout ce qui la gêne compris
   need(i) {
     const w = new Set([i]); let k = 0;
-    for (const j of w) { const s = this.seq(j); k++; for (let c = this.st[j].off + this.L.arrows[j].body.length; c < s.length; c++) { const by = this.occ[s[c].c]; if (by >= 0 && by !== j) w.add(by); if (this.pads.has(s[c].c)) k++; } }
+    for (const j of w) { const s = this.seq(j); k++; for (const x of this.L.arrows[j].body) if (x.u !== undefined && !this.st[x.u].gone) w.add(x.u); for (let c = this.st[j].off + this.L.arrows[j].body.length; c < s.length; c++) { const by = this.occ[s[c].c]; if (by >= 0 && by !== j) w.add(by); if (this.pads.has(s[c].c)) k++; } }
     return k;
   }
 }
@@ -470,7 +520,7 @@ export function sure(L) {
   const { arrows, gad, g } = L, n = arrows.length, pad = c => gad.get(c)?.type === 'pad', who = Array.from({ length: g.N }, () => []);
   arrows.forEach((a, i) => { let last = -1; a.ray.forEach((s, k) => { if (pad(s.c)) last = k; }); for (const s of a.body) who[s.c].push(i); for (let k = 0; k <= last; k++) who[a.ray[k].c].push(i); });
   const wait = arrows.map((a, i) => { const w = new Set(); for (const s of a.ray) for (const j of who[s.c]) if (j !== i) w.add(j); return w; });
-  arrows.forEach((a, i) => { if (a.opens !== undefined) wait[a.opens].add(i); });
+  arrows.forEach((a, i) => { if (a.opens !== undefined) wait[a.opens].add(i); for (const s of a.body) if (s.u !== undefined) wait[i].add(s.u); });
   const gone = new Uint8Array(n); let k = 0, go = true;
   while (go) { go = false; for (let i = 0; i < n; i++) if (!gone[i] && !(arrows[i].kind === 'ice' && k < arrows[i].need) && [...wait[i]].every(j => gone[j])) { gone[i] = 1; k++; go = true; } }
   return k === n;

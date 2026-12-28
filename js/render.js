@@ -302,17 +302,20 @@ export class Renderer {
     this.nGlass = va.length / 19; gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.b.glass); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(va), gl.STATIC_DRAW);
     // Un emplacement par flèche, plus un pour l'aperçu de trajectoire
+    this.below = []; L.arrows.forEach((a, i) => { for (const x of a.body) if (x.u !== undefined && !(this.below[x.u] ||= []).includes(i)) this.below[x.u].push(i); });
     let base = 0; this.slots = L.arrows.map((ar, i) => {
       const f = makeTrack(g, [...ar.body, ...ar.ray], ar.exit, fine), len = f.mids[ar.body.length - 1] - f.mids[0] + TAIL + TIP;
       const s = { f, len: ar.body.length, base }; let cap = maxWindow(f, len + .1);
       if (ar.two) { s.b = makeTrack(g, [...ar.body].reverse().map(x => ({ c: x.c, i: opp(x.o), o: opp(x.i) })).concat(ar.two.ray), ar.two.exit, fine); cap = Math.max(cap, maxWindow(s.b, len + .1)); }
-      s.cap = cap + 22 + f.jumps.length * 4 + (s.b ? s.b.jumps.length * 4 : 0); base += s.cap; return s;
+      // Cases où elle passe dessous : [rang dans le corps, flèche qui est dessus]
+      s.under = []; ar.body.forEach((x, k) => { if (x.u !== undefined) s.under.push([k, x.u]); });
+      s.cap = cap + 22 + f.jumps.length * 4 + (s.b ? s.b.jumps.length * 4 : 0) + s.under.length * 6; base += s.cap; return s;
     });
     this.slots.push({ base, cap: 420 });
     this.buf = new ArrayBuffer(base * PV * V); this.f32 = new Float32Array(this.buf); this.i8 = new Int8Array(this.buf); this.u8 = new Uint8Array(this.buf);
     // Les flèches au repos sont rangées bout à bout pour partir en un seul appel de dessin
     this.live = new Set(); this.key = []; this.hold = true; let cur = 0;
-    for (let i = 0; i < L.arrows.length; i++) { const S = this.slots[i]; S.base = cur; this.pose(i); cur += L.arrows[i].pads ? S.cap : S.n; }
+    for (let i = 0; i < L.arrows.length; i++) { const S = this.slots[i]; S.base = cur; this.pose(i); cur += L.arrows[i].pads || S.under.length ? S.cap : S.n; }
     this.hold = false; const rows = Math.max(cur, 3000); this.maxRows = rows;
     const mk = (list, buf) => { const idx = new Uint32Array((rows - 1) * list.length * 6); let k = 0; for (let r = 0; r < rows - 1; r++) for (const [p, q] of list) { const v = r * PV; idx[k++] = v + p; idx[k++] = v + q; idx[k++] = v + PV + p; idx[k++] = v + q; idx[k++] = v + PV + q; idx[k++] = v + PV + p; } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW); return list.length * 6; };
     gl.bindVertexArray(null); this.per = mk(big ? [[0, 2], [2, 4], [4, 6]] : [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6]], this.b.idx); this.perS = mk([[0, 3], [3, 6]], this.b.idxS);
@@ -330,8 +333,11 @@ export class Renderer {
   }
   pose(i) {
     const p = this.poses[i], ar = this.level.arrows[i];
+    // La flèche du dessus s'en va : celles qu'elle couvrait se referment
+    if (this.below[i] && !this.hold && this.states?.[i]?.gone) for (const j of this.below[i]) this.pose(j);
     this.dirty = true; if (p.gone) { this.live.delete(i); this.slots[i].n = 0; return; }
-    const rest = !p.slide && !(p.flash > 0) && !(p.lift > 0) && !p.rev && (p.thin ?? 1) === 1, key = rest ? `${p.off}|${this.states?.[i]?.ice > 0}|${this.states?.[i]?.locked}` : '';
+    const under = this.slots[i].under.filter(([, u]) => !this.states?.[u]?.gone);
+    const rest = !p.slide && !(p.flash > 0) && !(p.lift > 0) && !p.rev && (p.thin ?? 1) === 1, key = rest ? `${p.off}|${this.states?.[i]?.ice > 0}|${this.states?.[i]?.locked}|${under.length}` : '';
     if (rest && this.key[i] === key) { this.slots[i].n = this.slots[i].rest; this.live.delete(i); return; }
     const { T, s0, s1 } = this.span(i); let c = this.tint(i);
     const st = this.states?.[i];
@@ -341,7 +347,8 @@ export class Renderer {
     if (p.lift > 0) c = c.map(v => v + (1 - v) * .22 * p.lift);
     // S'amincit une fois sortie du cube
     const out = Math.max(0, s0 - T.edge), thin = Math.max(0, 1 - out / 9) * (p.thin ?? 1);
-    this.write(i, { T, s0, s1, c, wide: (1 + (p.lift || 0) * .16) * thin, two: !!ar.two, a: 1, rest }); if (rest) { this.key[i] = key; this.slots[i].rest = this.slots[i].n; }
+    const gap = this.K.w + .1, gaps = under.map(([k]) => [T.mids[k] - gap, T.mids[k] + gap]); // coupure de part et d'autre du trait du dessus
+    this.write(i, { T, s0, s1, c, wide: (1 + (p.lift || 0) * .16) * thin, two: !!ar.two, a: 1, rest, gaps }); if (rest) { this.key[i] = key; this.slots[i].rest = this.slots[i].n; }
   }
   write(i, o) {
     const S = this.slots[i]; this.dirty = true; if (!o || o.s1 - o.s0 < .01) { S.n = 0; this.live.delete(i); return; }
@@ -351,7 +358,11 @@ export class Renderer {
       const { T, s0, s1, c, wide, two, a } = o, L = s1 - s0, tmp = this._t || (this._t = new Float32Array(9));
       const R = Math.min(255, c[0] * 255), G = Math.min(255, c[1] * 255), B = Math.min(255, c[2] * 255), al = a * 255;
       const J = T.jumps; let jk = 0; while (jk < J.length && J[jk] < s0) jk++;
-      const emit = (s, w) => { while (jk < J.length && s > J[jk]) { row(J[jk], w); row(J[jk], 0); row(J[jk] + JUMP, 0); row(J[jk] + JUMP, w); jk++; } row(s, w); };
+      const H = o.gaps || []; let hk = 0, cut = false; while (hk < H.length && H[hk][1] <= s0) hk++;
+      const emit = (s, w) => {
+        while (hk < H.length && s > H[hk][0]) { if (!cut) { row(H[hk][0], w); row(H[hk][0], 0); cut = true; } if (s < H[hk][1]) return; row(H[hk][1], 0); row(H[hk][1], w); cut = false; hk++; }
+        while (jk < J.length && s > J[jk]) { row(J[jk], w); row(J[jk], 0); row(J[jk] + JUMP, 0); row(J[jk] + JUMP, w); jk++; } row(s, w);
+      };
       const row = (s, w) => {
         if (n >= S.cap) return; trackAt(T, s, tmp); w *= wide;
         const v0 = (B0 + n) * PV * V; f32[v0 / 4] = tmp[0]; f32[v0 / 4 + 1] = tmp[1]; f32[v0 / 4 + 2] = tmp[2];

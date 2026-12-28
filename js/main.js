@@ -151,6 +151,7 @@ function tap(i) {
   if (r.kind === 'ice') { wiggle(i); play('deny'); buzz(12); return tip(`Gelée : encore ${G.sim.st[i].ice} flèche${G.sim.st[i].ice > 1 ? 's' : ''} à sortir`, 1800); }
   if (r.kind === 'locked') { wiggle(i); play('deny'); buzz(12); const a = G.L.arrows[i]; return tip(a.kind === 'num' ? `Sors d'abord la flèche numéro ${a.num - 1}` : 'Verrouillée : sors la flèche qui porte la clé', 1800); }
   if (r.kind === 'blocked') {
+    if (r.held) tip('Elle passe dessous : sors d\'abord celle du dessus', 2600);
     bump(i, r); G.miss++; play('bump'); buzz(35); combo = 0;
     if (G.max !== Infinity) { G.lost++; hud(); const h = $('#lives'); h.classList.remove('hit'); void h.offsetWidth; h.classList.add('hit'); if (starsLeft() <= 0) return lose('stars'); }
     return persist();
@@ -359,7 +360,7 @@ function enter() {
   else if (news(L).length || (G.v > VER && !S.seen.includes('expert'))) setTimeout(() => g === G && screen === 'game' && explain(L), 650); else tutorial('start');
 }
 // Tout ce que ce cube contient et qui n'a jamais été expliqué, une fiche à la fois
-const news = L => ['shape', 'two', 'gold', 'ice', 'turns', 'pads', 'locks', 'bombs', 'chain', 'gates'].filter(k => (k === 'shape' ? L.spec.intro === k : L.spec[k]) && !S.seen.includes(k));
+const news = L => ['shape', 'two', 'gold', 'ice', 'turns', 'pads', 'locks', 'bombs', 'chain', 'gates', 'cross'].filter(k => (k === 'shape' ? L.spec.intro === k : L.spec[k]) && !S.seen.includes(k));
 const explain = L => { const k = G.v > VER && !S.seen.includes('expert') ? 'expert' : news(L)[0]; if (k) intro(k, () => explain(L)); };
 async function start(id, mode) {
   if (id[0] === 'c' && !S.set.zen && !E.hearts(S).n && S.runs.c?.id !== id) return noHearts(() => start(id, mode));
@@ -406,13 +407,13 @@ function welcome() {
 // Avant le tout premier cube
 function choose() {
   sheet(`<div class="mid"><h2>Choisis ta difficulté</h2><button class="sub pick" id="dN"><b>Normal</b><small>84 flèches pour commencer, en couleurs</small></button><button class="cta pick" id="dX"><b>Expert</b><small>Plus de 360 flèches, toutes de la même couleur</small></button><p>Tu peux changer dans les réglages.</p></div>`);
-  const go = x => { S.set.expert = x; if (x) S.seen.push('expert', 'tresse'); save(); play('tap'); start('c:' + S.lv); }; on('#dN', () => go(false)); on('#dX', () => go(true));
+  const go = x => { S.set.expert = x; if (x) S.seen.push('expert', 'tresse', 'croise'); save(); play('tap'); start('c:' + S.lv); }; on('#dN', () => go(false)); on('#dX', () => go(true));
 }
 // Un ancien cube est en cours alors que de nouveaux cubes Expert viennent d'arriver : on propose, on n'efface rien d'office
-const late = () => S.set.expert && !S.seen.includes('tresse') && S.runs.c?.id === 'c:' + S.lv && S.runs.c.v !== EXP;
+const late = () => S.set.expert && !S.seen.includes('croise') && S.runs.c?.id === 'c:' + S.lv && S.runs.c.v !== EXP;
 function finish() {
-  sheet(`<div class="mid"><h2>Nouveaux cubes Expert</h2><p>Les flèches sont tordues, mélangées dans tous les sens, et presque toutes bloquées. Beaucoup plus dur.</p><button class="cta" id="dX">Nouveau cube maintenant</button><button class="sub" id="dN">Finir mon cube d'abord</button></div>`);
-  const id = 'c:' + S.lv, ok = () => { play('tap'); S.seen.push('expert', 'tresse'); save(); };
+  sheet(`<div class="mid"><h2>Nouveaux cubes Expert</h2><p>Les flèches se croisent et passent les unes sous les autres. Il faut suivre chaque trait jusqu\'au bout. Beaucoup plus dur.</p><button class="cta" id="dX">Nouveau cube maintenant</button><button class="sub" id="dN">Finir mon cube d'abord</button></div>`);
+  const id = 'c:' + S.lv, ok = () => { play('tap'); S.seen.push('expert', 'tresse', 'croise'); save(); };
   on('#dX', async () => { ok(); if (!S.set.zen && !E.hearts(S).n) return noHearts(() => start(id)); closeSheet(); await open(id, 'classique', true); enter(); }); on('#dN', () => { ok(); start(id); });
 }
 // Niveaux déjà réussis avant l'arrivée des cadeaux : on les remet au retour à l'accueil
@@ -449,7 +450,7 @@ const PANELS = {
       ${inApp ? '' : `<h3>Installer sur le téléphone</h3><p style="margin:0">${ios ? 'Dans Safari : bouton Partager, puis « Sur l\'écran d\'accueil ». Le jeu marche ensuite sans réseau.' : 'Menu du navigateur, puis « Installer l\'application ». Le jeu marche ensuite sans réseau.'}</p>${installEv ? '<button class="sub" id="inst">Installer Dedalo</button>' : ''}`}
       ${screen === 'game' ? '<button class="sub" id="again">Recommencer ce cube</button>' : ''}${acc ? '<button class="sub" id="gout">Se déconnecter</button>' : ''}`);
     on('#thm', () => { play('tap'); PANELS.themes(); }); on('#g1', signIn); on('#gout', () => { C.logout(); refresh(); PANELS.settings(); }); $('#pseudo')?.addEventListener('change', e => { C.rename(e.target.value); save(); });
-    onSeg('sDur', v => { t.expert = !!+v; if (t.expert) S.seen.push('expert', 'tresse'); $('#mono').setAttribute('aria-checked', !!(t.mono ?? t.expert)); save(); if (screen === 'home' && S.runs.c?.id !== 'c:' + S.lv) open('c:' + S.lv).then(() => { if (screen === 'home') frameHome(); }); });
+    onSeg('sDur', v => { t.expert = !!+v; if (t.expert) S.seen.push('expert', 'tresse', 'croise'); $('#mono').setAttribute('aria-checked', !!(t.mono ?? t.expert)); save(); if (screen === 'home' && S.runs.c?.id !== 'c:' + S.lv) open('c:' + S.lv).then(() => { if (screen === 'home') frameHome(); }); });
     on('#mono', e => { t.mono = !(t.mono ?? t.expert); e.setAttribute('aria-checked', t.mono); solo(); save(); play('tap'); wake(); });
     on('[data-k]', e => { const k = e.dataset.k; t[k] = !t[k]; e.setAttribute('aria-checked', t[k]); applySet(); save(); play('tap'); if (k === 'zen' && G && !G.over && G.mode === 'classique') { G.max = t.zen || G.lv === 1 ? Infinity : 3; if (G.max !== Infinity) G.lost = Math.min(G.lost, 2); if (screen === 'game') hud(); } });
     onSeg('sGlass', v => { t.glass = +v; applySet(); save(); }); onSeg('sSpeed', v => { t.speed = +v; save(); }); on('#again', restart); on('#inst', () => installEv?.prompt());
@@ -533,6 +534,7 @@ const A = 'M20 76H56V34'; const INTRO = {
   bombs: ['Bombe', 'Chaque coup raccourcit la mèche. Sors-la avant zéro. Garde le doigt dessus pour voir ce qui la bloque.', `<circle cx="48" cy="58" r="32" fill="currentColor"/><path stroke="#f6a400" d="M70 34L84 20"/>`],
   chain: ['Flèches numérotées', 'Sors-les dans l\'ordre : 1, puis 2, puis 3. Le numéro vert est le prochain.', `<circle cx="30" cy="52" r="24" fill="#1fa37a" stroke="none"/><circle cx="76" cy="52" r="24" fill="#5c6373" stroke="none"/><g fill="#fff" stroke="none" font-size="30" font-weight="700" text-anchor="middle"><text x="30" y="63">1</text><text x="76" y="63">2</text></g>`],
   orbite: ['Orbite', 'Chaque flèche sortie prend une place en bas. Trois de la même couleur fusionnent. Si les sept places sont prises, c\'est perdu.', `<g stroke="none"><rect x="4" y="40" width="28" height="34" rx="9" fill="currentColor" opacity=".14"/><rect x="38" y="46" width="28" height="34" rx="9" fill="currentColor" opacity=".14"/><rect x="72" y="40" width="28" height="34" rx="9" fill="currentColor" opacity=".14"/></g><g stroke="#ee8231" stroke-width="7"><path d="M18 66V50M11 55l7-7 7 7M52 72V56M45 61l7-7 7 7M86 66V50M79 55l7-7 7 7"/></g><path d="M30 26Q52 6 74 26" stroke-width="5" stroke-dasharray="1 9"/>`],
+  cross: ['Tressage', 'Des flèches passent les unes sous les autres. Celle du dessous est coupée au croisement : elle reste coincée tant que celle du dessus est là. Suis son trait jusqu\'au bout avant de la toucher.', `<g stroke-width="10"><path d="M10 52H38M66 52H94M84 42l10 10-10 10"/><path d="M52 92V12M42 22l10-10 10 10" stroke="#1fa37a"/></g>`],
   gates: ['Portails', 'Une flèche qui entre dans un portail ressort par l\'autre de la même couleur, dans le sens indiqué.', `<circle cx="28" cy="52" r="20" stroke="#8c4de6"/><circle cx="76" cy="52" r="20" stroke="#8c4de6"/><path d="M4 52H26M78 52H100M90 42L100 52 90 62"/>`],
 };
 function intro(k, then) { S.seen.push(k); save(); const [t, p, d] = INTRO[k]; sheet(`<div class="mid"><svg class="pic" viewBox="0 0 104 104">${d}</svg><h2>${t}</h2><p>${p}</p><button class="cta" id="ok">Compris</button></div>`, { lock: true }); on('#ok', () => { play('tap'); closeSheet(); then?.(); }); }
